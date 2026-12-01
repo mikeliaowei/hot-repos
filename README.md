@@ -20,7 +20,7 @@ and some hours are missing), so its counts only pick candidates. Every number sa
 
 **Which hours a window counts.** "Last 24 hours" and "last 7 days" end at the newest loaded GH Archive hour, not
 at the clock: when `hotrepos update` has not run for days, the numbers cover a full window of the data you have
-instead of a few hours of it. `top`, `breakouts` and the UI say which hours they count ("Last 7 days up to
+instead of a few hours of it (`hotrepos schedule on` keeps it current). `top`, `breakouts` and the UI say which hours they count ("Last 7 days up to
 2026-11-13 02:00 UTC"), and warn when the data ends more than 6 hours ago or under 80% of the window's hours
 are loaded. In `--json` and over MCP each row has `window_end` (UTC hour, exclusive) and `window_hours_loaded`.
 
@@ -74,7 +74,21 @@ The MCP server only reads the local database, so it doesn't need the token.
 
 ## Scheduled updates
 
-Run `update` hourly or daily from cron. Cron doesn't read `~/.zshrc`, so load it explicitly:
+Let hot-repos update itself instead of running `update` by hand. On macOS:
+
+```bash
+.venv/bin/hotrepos schedule on             # update now, then every hour (--every 6 for every 6 hours)
+.venv/bin/hotrepos schedule status         # on or off, and how often
+.venv/bin/hotrepos schedule off
+```
+
+`schedule on` installs a launchd job (`~/Library/LaunchAgents/io.github.hotrepos.update.plist`) that runs
+`hotrepos update` on the same database, writes to `~/.local/share/hotrepos/update.log`, survives restarts and
+catches up after the Mac wakes from sleep. Run it again to change the interval. The job does not read
+`~/.zshrc`, so it gets its token from the gh login (`gh auth login`), not from `GITHUB_TOKEN`; the token is never
+written into the job file.
+
+On Linux, run `update` from cron. Cron doesn't read `~/.zshrc` either, so load it explicitly:
 
 ```cron
 15 * * * * zsh -c 'source ~/.zshrc; cd ~/Dev/hot-repos && .venv/bin/hotrepos update' >> ~/.local/share/hotrepos/update.log 2>&1
@@ -86,6 +100,7 @@ Run `update` hourly or daily from cron. Cron doesn't read `~/.zshrc`, so load it
 hotrepos top [--window 1d|7d] [--language Rust] [--topic agents] [--limit 20] [--include-lists] [--measured-only] [--json]
 hotrepos breakouts [--limit 10] [--json]   # repos under 60 days old that are speeding up
 hotrepos update | collect | discover | measure
+hotrepos schedule on|off|status [--every 1]  # run update in the background (macOS)
 hotrepos status                            # what's stored, token present
 hotrepos serve                             # MCP server on stdio
 ```
