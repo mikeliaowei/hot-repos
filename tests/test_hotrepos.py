@@ -10,7 +10,7 @@ from unittest import mock
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
-from hotrepos import cli, db, gharchive, github, score
+from hotrepos import cli, db, gharchive, github, schedule, score
 
 
 def setUpModule():
@@ -652,6 +652,86 @@ class ErrorMessageTest(unittest.TestCase):
                 cli.main(['ui', '--port', str(port)])
         self.assertIn(f'Port {port} is in use', str(exit_.exception))
         os.environ.pop('HOTREPOS_DB', None)
+
+
+class ScheduleTest(unittest.TestCase):
+    """`hotrepos schedule` installs a launchd job; launchctl is faked and HOME points at a temp dir."""
+
+    def run_cli(self, *args, platform='darwin', gh='/opt/homebrew/bin/gh'):
+        calls = []
+
+        def launchctl(argv, **kw):
+            calls.append(argv)
+            return subprocess.CompletedProcess(argv, 0, '', '')
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {'HOME': self.home, 'PATH': '/usr/bin:/bin'}), \
+                mock.patch.object(schedule.subprocess, 'run', launchctl), \
+                mock.patch.object(schedule.sys, 'platform', platform), \
+                mock.patch.object(schedule.shutil, 'which', lambda name: gh), \
+                contextlib.redirect_stdout(out):
+            cli.main(['--db', self.db, 'schedule', *args])
+        os.environ.pop('HOTREPOS_DB', None)
+        return calls, out.getvalue()
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = tmp.name
+        self.db = os.path.join(tmp.name, 'h.db')
+        self.plist = os.path.join(tmp.name, 'Library', 'LaunchAgents', schedule.LABEL + '.plist')
+
+    def read_plist(self):
+        import plistlib
+        with open(self.plist, 'rb') as f:
+            return plistlib.load(f)
+
+    def test_on_installs_an_hourly_update_job_for_this_database(self):
+        calls, out = self.run_cli('on')
+        job = self.read_plist()
+        import sys
+        self.assertEqual(job['Label'], schedule.LABEL)
+        self.assertEqual(job['ProgramArguments'], [sys.executable, '-m', 'hotrepos.cli', '--db', self.db, 'update'])
+        self.assertEqual(job['StartInterval'], 3600)
+        self.assertTrue(job['RunAtLoad'])
+        self.assertEqual(job['EnvironmentVariables']['PATH'].split(':')[0], '/opt/homebrew/bin')
+        self.assertEqual(job['EnvironmentVariables']['PYTHONUNBUFFERED'], '1')
+        self.assertNotIn('GITHUB_TOKEN', job['EnvironmentVariables'])
+        log = os.path.join(self.home, '.local', 'share', 'hotrepos', 'update.log')
+        self.assertEqual((job['StandardOutPath'], job['StandardErrorPath']), (log, log))
+        uid = os.getuid()
+        self.assertEqual(calls, [['launchctl', 'bootout', f'gui/{uid}/{schedule.LABEL}'],
+                                 ['launchctl', 'bootstrap', f'gui/{uid}', self.plist]])
+        self.assertIn('every 1 hour', out)
+        self.assertIn(log, out)
+
+    def test_every_sets_the_interval_in_hours(self):
+        self.run_cli('on', '--every', '6')
+        self.assertEqual(self.read_plist()['StartInterval'], 6 * 3600)
+
+    def test_off_unloads_and_removes_the_job(self):
+        self.run_cli('on')
+        calls, out = self.run_cli('off')
+        self.assertFalse(os.path.exists(self.plist))
+        self.assertEqual(calls, [['launchctl', 'bootout', f'gui/{os.getuid()}/{schedule.LABEL}']])
+        self.assertIn('off', out)
+
+    def test_off_when_not_installed_says_so(self):
+        calls, out = self.run_cli('off')
+        self.assertEqual(calls, [])
+        self.assertIn('not on', out)
+
+    def test_status_reports_on_and_off(self):
+        _, out = self.run_cli('status')
+        self.assertIn('off', out)
+        self.run_cli('on', '--every', '2')
+        _, out = self.run_cli('status')
+        self.assertIn('on: every 2 hours', out)
+
+    def test_other_systems_are_pointed_at_cron(self):
+        with self.assertRaises(SystemExit) as exit_:
+            self.run_cli('on', platform='linux')
+        self.assertIn('cron', str(exit_.exception))
+        self.assertFalse(os.path.exists(self.plist))
 
 
 def http_error(req, code, message, headers=None):

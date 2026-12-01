@@ -84,6 +84,18 @@ def status(conn):
     }
 
 
+def cmd_schedule(conn, a):
+    from . import schedule
+    if a.action == 'on':
+        if a.every < 1:
+            sys.exit('--every must be at least 1 hour')
+        schedule.turn_on(a.every)
+    elif a.action == 'off':
+        schedule.turn_off()
+    else:
+        schedule.show_status()
+
+
 def cmd_serve(conn, a):
     from . import mcp_server
     mcp_server.main()
@@ -167,6 +179,9 @@ def parser():
     list_args(s)
     list_args(add('breakouts', cmd_breakouts, 'young repos that are speeding up'))
     add('status', cmd_status, 'what data is stored')
+    s = add('schedule', cmd_schedule, 'run update automatically in the background (macOS launchd)')
+    s.add_argument('action', choices=['on', 'off', 'status'])
+    s.add_argument('--every', type=int, default=1, help='hours between updates (default 1; with "on")')
     add('serve', cmd_serve, 'run the MCP server on stdio')
     add('ui', cmd_ui, 'open the Streamlit UI (pip install -e ".[ui]")').add_argument('--port', type=int, default=8501)
     return p
