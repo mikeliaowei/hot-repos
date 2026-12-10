@@ -3,7 +3,7 @@
 import pandas as pd
 import streamlit as st
 
-from hotrepos import cli, db, mcp_server, score
+from hotrepos import cli, db, mcp_server, score, search
 
 SOURCE_HELP = {
     'measured': 'exact, from GitHub stargazer timestamps',
@@ -30,8 +30,10 @@ st.html(STYLE)
 
 
 @st.cache_data(ttl=60)
-def load(kind, window='7d', language=None, topic=None, limit=50, include_lists=False):
+def load(kind, window='7d', language=None, topic=None, limit=50, include_lists=False, query=None):
     conn = db.connect()
+    if kind == 'search':
+        return search.search(conn, query, window, limit, include_lists)
     if kind == 'breakouts':
         return score.breakouts(conn, limit)
     return score.trending(conn, window, language, topic, limit, include_lists)
@@ -46,17 +48,22 @@ def table(rows, key):
     if not rows:
         st.info('Nothing here yet. Run `hotrepos update`, or loosen the filters.', icon=':material/inbox:')
         return None
-    head, warning = score.window_note(rows[0]['window'], rows[0]['window_end'],
-                                     hours_loaded=rows[0]['window_hours_loaded'])
-    st.caption(f':material/schedule: {head} · select a row for details')
-    if warning:
-        st.warning(warning, icon=':material/warning:')
+    # Search results may include repos with no stars in the window; any scored row gives the window's hours.
+    scored = next((r for r in rows if r['window_end']), None)
+    if scored:
+        head, warning = score.window_note(scored['window'], scored['window_end'],
+                                         hours_loaded=scored['window_hours_loaded'])
+        st.caption(f':material/schedule: {head} · select a row for details')
+        if warning:
+            st.warning(warning, icon=':material/warning:')
     df = pd.DataFrame([{
-        'repo': r['name'], 'url': r['url'], 'score': r['hot_score'], 'stars gained': r['stars_gained'],
+        'repo': r['name'], 'url': r['url'], **({'match': r['similarity']} if 'similarity' in r else {}),
+        'score': r['hot_score'], 'stars gained': r['stars_gained'],
         'source': r['source'], 'acceleration': r['acceleration'] if r['stars_prev_window'] is not None else None,
         'total stars': r['total_stars'], 'language': r['language'] or '', 'created': (r['created_at'] or '')[:10],
         'description': r['description'] or '', 'flags': ', '.join(r['flags']),
     } for r in rows])
+    scores = df['score'].dropna()  # search results that gained no stars have no score
     event = st.dataframe(
         df, key=key, hide_index=True, width='stretch', height=min(38 + 35 * len(df), 640),
         on_select='rerun', selection_mode='single-row',
@@ -64,8 +71,10 @@ def table(rows, key):
             'repo': st.column_config.TextColumn(pinned=True),
             'url': st.column_config.LinkColumn('link', display_text='open ↗', width='small'),
             # The bar spans this table's scores, so the gaps between rows show; the number is the score itself.
-            'score': st.column_config.ProgressColumn(format='%.1f', min_value=float(df['score'].min()) * 0.9,
-                                                     max_value=float(df['score'].max()) or 1, width='small'),
+            'match': st.column_config.NumberColumn(format='%.2f', width='small',
+                                                   help='How close in meaning to your search, from -1 to 1'),
+            'score': st.column_config.ProgressColumn(format='%.1f', min_value=float(scores.min()) * 0.9 if len(scores) else 0,
+                                                     max_value=float(scores.max()) if len(scores) else 1, width='small'),
             'stars gained': st.column_config.NumberColumn('★ gained', format='+%d'),
             'source': st.column_config.TextColumn(help='; '.join(f'{k}: {v}' for k, v in SOURCE_HELP.items())),
             'acceleration': st.column_config.NumberColumn('× prior', format='%.1f×',
@@ -142,7 +151,8 @@ with st.container(border=True):
         if st.button('Reload data', icon=':material/refresh:'):
             st.cache_data.clear()
 
-trending_tab, breakouts_tab = st.tabs([':material/trending_up: Trending', ':material/rocket_launch: Breakouts'])
+trending_tab, breakouts_tab, search_tab = st.tabs([':material/trending_up: Trending', ':material/rocket_launch: Breakouts',
+                                                  ':material/manage_search: Search'])
 with trending_tab:
     picked = table(load('trending', window, None if language == 'Any' else language, topic.strip() or None,
                         limit, include_lists), 'trending')
@@ -153,3 +163,17 @@ with breakouts_tab:
     picked = table(load('breakouts', limit=limit), 'breakouts')
     if picked:
         detail(picked)
+with search_tab:
+    query = st.text_input('Describe what you are looking for', placeholder='e.g. debloat a smart TV',
+                          icon=':material/manage_search:', key='query').strip()
+    st.caption('Finds repos by meaning across every repo stored, best match first. Window, rows and lists apply here; '
+               'language and topic do not.')
+    if query:
+        try:
+            rows = load('search', window, limit=limit, include_lists=include_lists, query=query)
+        except search.SearchUnavailable as e:
+            st.info(str(e), icon=':material/download:')
+        else:
+            picked = table(rows, 'search')
+            if picked:
+                detail(picked)

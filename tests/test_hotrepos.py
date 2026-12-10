@@ -1,4 +1,5 @@
 import contextlib
+import importlib.util
 import gzip
 import io
 import json
@@ -10,7 +11,7 @@ from unittest import mock
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
-from hotrepos import cli, db, gharchive, github, schedule, score
+from hotrepos import cli, db, gharchive, github, schedule, score, search
 
 
 def setUpModule():
@@ -767,3 +768,76 @@ class Forbidden403Test(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             github.measure(conn, self.client('You have exceeded a secondary rate limit', {'Retry-After': '60'}), ['a/x'])
         self.assertIn('secondary rate limit: wait 60 seconds', out.getvalue())
+
+
+class FakeModel:
+    """Stands in for the embedding model: one dimension per known word, so texts sharing words are similar."""
+    WORDS = ['tv', 'debloat', 'vector', 'database', 'agent', 'browser', 'awesome']
+
+    def encode(self, texts):
+        import numpy as np
+        return np.array([[float(w in t.lower()) + 0.01 for w in self.WORDS] for t in texts], dtype=np.float32)
+
+
+@unittest.skipIf(importlib.util.find_spec('numpy') is None, 'numpy not installed (pip install -e ".[search]")')
+class SemanticSearchTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.addCleanup(os.environ.pop, 'HOTREPOS_DB', None)
+        self.path = os.path.join(self.dir.name, 'h.db')
+        conn = db.connect(self.path)
+        db.upsert_repo(conn, repo('a/cleantv', 300, description='Debloat your smart TV'))
+        db.upsert_repo(conn, repo('b/vecdb', 5000, description='A vector database', topics='database'))
+        db.upsert_repo(conn, repo('c/awesome-tv', 900, description='Awesome TV apps'))
+        add_measured(conn, 'a/cleantv', [10] * 14)
+        conn.commit()
+        conn.close()
+        for patch in (mock.patch.object(search, 'load_model', return_value=FakeModel()),
+                      mock.patch.object(db, 'now_utc', return_value=NOW)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def run_cli(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cli.main(['--db', self.path, 'search', *args])
+        return out.getvalue()
+
+    def test_ranks_repos_by_meaning_with_their_star_numbers(self):
+        rows = json.loads(self.run_cli('debloat tv', '--json'))
+        self.assertEqual([r['name'] for r in rows], ['a/cleantv', 'b/vecdb'])  # the awesome-list is left out
+        self.assertGreater(rows[0]['similarity'], rows[1]['similarity'])
+        self.assertEqual((rows[0]['stars_gained'], rows[0]['source']), (70, 'measured'))
+        # A repo with no star velocity still matches; it just has no numbers for the window.
+        self.assertEqual((rows[1]['stars_gained'], rows[1]['source'], rows[1]['total_stars']), (None, None, 5000))
+
+    def test_text_output_shows_match_and_stars(self):
+        out = self.run_cli('vector database', '--limit', '2')
+        self.assertIn('Repos matching "vector database"', out)
+        self.assertIn('1. b/vecdb  match 1.00  [Rust]', out)
+        self.assertIn('    A vector database', out)
+        self.assertIn('2. a/cleantv  match ', out)
+        self.assertIn('+70 stars', out)
+
+    def test_include_lists_and_limit(self):
+        rows = json.loads(self.run_cli('tv', '--include-lists', '--limit', '2', '--json'))
+        self.assertEqual({r['name'] for r in rows}, {'a/cleantv', 'c/awesome-tv'})
+
+    def test_empty_database(self):
+        os.remove(self.path)
+        self.assertIn('No data yet. Run: hotrepos update', self.run_cli('tv'))
+
+    def test_missing_dependency_says_how_to_install(self):
+        mock.patch.stopall()  # the real loader, with model2vec made unimportable
+        with mock.patch.dict('sys.modules', {'model2vec': None}), self.assertRaises(SystemExit) as exit_:
+            self.run_cli('tv')
+        self.assertIn('pip install -e ".[search]"', str(exit_.exception.code))
+
+    def test_mcp_tool(self):
+        from hotrepos.mcp_server import search as search_tool
+        with mock.patch.object(db, 'connect', return_value=db.connect(self.path)):
+            rows = search_tool(query='vector database', limit=1)
+        self.assertEqual([r['name'] for r in rows], ['b/vecdb'])
+        with self.assertRaises(ValueError):
+            search_tool(query='x', window='invalid')

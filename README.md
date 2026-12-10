@@ -99,14 +99,43 @@ On Linux, run `update` from cron. Cron doesn't read `~/.zshrc` either, so load i
 ```bash
 hotrepos top [--window 1d|7d] [--language Rust] [--topic agents] [--limit 20] [--include-lists] [--measured-only] [--json]
 hotrepos breakouts [--limit 10] [--json]   # repos under 60 days old that are speeding up
+hotrepos search "what it does" [--window 1d|7d] [--limit 20] [--include-lists] [--json]   # find repos by meaning
 hotrepos update | collect | discover | measure
 hotrepos schedule on|off|status [--every 1]  # run update in the background (macOS)
 hotrepos status                            # what's stored, token present
 hotrepos serve                             # MCP server on stdio
 ```
 
-`top` hides awesome-lists, tutorials, interview prep, forks and archived repos unless `--include-lists` is set.
+`top` and `search` hide awesome-lists, tutorials, interview prep, forks and archived repos unless `--include-lists` is set.
 Data lives in `~/.local/share/hotrepos/hotrepos.db`, or `$HOTREPOS_DB`, or `--db`.
+
+## Semantic search
+
+Find repos by what they do, in your own words, even when their description uses different ones:
+
+```bash
+.venv/bin/pip install -e ".[search]"
+.venv/bin/hotrepos search "debloat my smart TV"
+```
+
+```
+Repos matching "debloat my smart TV"
+Stars: Last 7 days up to 2026-12-10 01:00 UTC
+
+ 1. Gathin23/cleanyourtv  match 0.57  +1441 stars (snapshot)  [Python]
+    Debloat any Android or Google TV over Wi-Fi and get an Apple TV-style home.
+ 2. humblemuzzu/dumbtv  match 0.52  [Java]
+    Take the ads, tracking and clutter out of your Fire TV over ADB, no root. Every step can be undone. ...
+```
+
+It searches every repo in the database, not only the trending ones, and ranks by `match` (cosine similarity, -1
+to 1). Repos that gained stars in the window show them; the others show none. The text searched is each repo's
+name, description, topics and language.
+
+The model is [`minishlab/potion-base-8M`](https://huggingface.co/minishlab/potion-base-8M) (model2vec, about 30
+MB), downloaded from Hugging Face on the first search and cached in `~/.cache/huggingface`; after that, search
+works offline and nothing leaves your machine. It embeds a thousand repos in under a tenth of a second, so
+nothing is indexed or stored: every search reads the current data.
 
 ## UI
 
@@ -115,12 +144,14 @@ Data lives in `~/.local/share/hotrepos/hotrepos.db`, or `$HOTREPOS_DB`, or `--db
 .venv/bin/hotrepos ui            # http://127.0.0.1:8501
 ```
 
-A Streamlit page with Trending and Breakouts tabs, filters for window, language and topic, and a detail view
-(stars per day, score parts) when you select a row.
+A Streamlit page with Trending, Breakouts and Search tabs, filters for window, language and topic, and a detail
+view (stars per day, score parts) when you select a row. The Search tab needs the search extra too:
+`pip install -e ".[ui,search]"`.
 
 ## Agent tools (MCP)
 
-`trending(window, language, topic, limit, include_lists)`, `breakouts(limit)`, `explain(repo)`, `data_status()`.
+`trending(window, language, topic, limit, include_lists)`, `breakouts(limit)`,
+`search(query, window, limit, include_lists)` (needs the search extra), `explain(repo)`, `data_status()`.
 
 ```bash
 claude mcp add hot-repos --scope user -- ~/Dev/hot-repos/.venv/bin/hotrepos serve
@@ -135,6 +166,7 @@ claude mcp add hot-repos --scope user -- ~/Dev/hot-repos/.venv/bin/hotrepos serv
 | `GitHub API 403 ...: ...SAML enforcement...` | That organization requires SSO: on the token's page, choose **Configure SSO** and authorize it. |
 | `GitHub secondary rate limit: wait N seconds` | GitHub asked for a pause. Run again after the wait. |
 | `GitHub rate limit reached` | Out of requests for this hour. Without a token that's 60; set one for 5,000. |
+| `Semantic search needs the search extra` | Run `.venv/bin/pip install -e ".[search]"`. |
 | `Port 8501 is in use` | The UI is already running at http://127.0.0.1:8501. Use it, stop it, or pass `--port 8502`. |
 | UI says "GitHub token: not set" | Restart the UI from a terminal where `echo ${#GITHUB_TOKEN}` prints more than 0. |
 

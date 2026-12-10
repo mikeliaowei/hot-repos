@@ -9,6 +9,7 @@ dependencies = ["mcp>=2.3,<3"]
 
 [project.optional-dependencies]
 ui = ["streamlit>=1.67", "pandas>=2"]
+search = ["model2vec>=0.12"]
 
 [project.scripts]
 hotrepos = "hotrepos.cli:main"

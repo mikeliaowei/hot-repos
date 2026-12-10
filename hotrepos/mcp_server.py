@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from mcp.server.mcpserver import MCPServer
 
-from . import cli, db, score
+from . import cli, db, score, search as semantic
 
 server = MCPServer(
     name='hot-repos',
@@ -29,6 +29,16 @@ def trending(window: str = '7d', language: str | None = None, topic: str | None 
 def breakouts(limit: int = 10) -> list[dict]:
     """Repos under 60 days old whose stars are speeding up the most this week."""
     return score.breakouts(db.connect(), limit)
+
+
+@server.tool()
+def search(query: str, window: str = '7d', limit: int = 10, include_lists: bool = False) -> list[dict]:
+    """Repos whose name, description and topics are closest in meaning to `query` (e.g. 'debloat a smart TV'),
+    best first, with `similarity` (-1 to 1) and their star numbers for `window` ('1d' or '7d'; None when the repo
+    gained no stars in it). Covers every repo in the database, not only the trending ones."""
+    if window not in score.WINDOWS:
+        raise ValueError(f"window must be one of {', '.join(score.WINDOWS)}")
+    return semantic.search(db.connect(), query, window, limit, include_lists)
 
 
 @server.tool()

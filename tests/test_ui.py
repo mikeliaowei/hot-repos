@@ -2,8 +2,9 @@ import os
 import tempfile
 import unittest
 from datetime import timedelta
+from unittest import mock
 
-from hotrepos import db
+from hotrepos import db, search
 
 try:
     from streamlit.testing.v1 import AppTest
@@ -66,6 +67,36 @@ class UITest(unittest.TestCase):
         self.assertFalse(at.exception, at.exception)
         self.assertIn('new/rocket', [s.value for s in at.subheader])
         self.assertIn('+140', [m.value for m in at.metric])
+
+    def test_search_tab_ranks_by_meaning(self):
+        self.seed()
+        conn = db.connect()
+        db.upsert_repo(conn, {'name': 'old/quiet', 'description': 'A quiet tool', 'language': 'Go', 'topics': '',
+                              'created_at': '2020-01-01T00:00:00Z', 'stars': 40, 'forks': 0, 'homepage': None,
+                              'archived': 0, 'is_fork': 0, 'updated_at': None})
+        conn.commit()
+
+        class Model:  # one dimension per word: 'quiet' matches old/quiet only
+            def encode(self, texts):
+                import numpy as np
+                return np.array([[float('quiet' in t.lower()) + 0.01, float('up' in t.lower()) + 0.01]
+                                 for t in texts])
+
+        with mock.patch.object(search, 'load_model', return_value=Model()):
+            at = self.run_app()
+            at.text_input(key='query').input('quiet').run()
+        self.assertFalse(at.exception, at.exception)
+        df = at.dataframe[-1].value
+        self.assertEqual(list(df['repo']), ['old/quiet', 'new/rocket'])
+        self.assertGreater(df.iloc[0]['match'], df.iloc[1]['match'])
+        self.assertEqual(df.iloc[1]['stars gained'], 140)
+
+    def test_search_tab_without_the_extra_says_how_to_install(self):
+        self.seed()
+        with mock.patch.object(search, 'load_model', side_effect=search.SearchUnavailable(search.INSTALL_HINT)):
+            at = self.run_app()
+            at.text_input(key='query').input('quiet').run()
+        self.assertIn('pip install -e ".[search]"', at.info[-1].value)
 
 
 if __name__ == '__main__':

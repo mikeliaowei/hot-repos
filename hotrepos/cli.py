@@ -5,7 +5,7 @@ import json
 import sys
 from datetime import datetime, timedelta
 
-from . import db, gharchive, github, score
+from . import db, gharchive, github, score, search
 
 
 def recently_measured(conn, hours):
@@ -66,6 +66,30 @@ def cmd_top(conn, a):
 
 def cmd_breakouts(conn, a):
     print_rows(score.breakouts(conn, a.limit), a.json)
+
+
+def cmd_search(conn, a):
+    rows = search.search(conn, a.query, a.window, a.limit, a.include_lists)
+    if a.json:
+        print_rows(rows, True)
+        return
+    if not rows:
+        print('No data yet. Run: hotrepos update')
+        return
+    print(f'Repos matching "{a.query}"')
+    scored = next((r for r in rows if r['window_end']), None)
+    if scored:
+        head, warning = score.window_note(a.window, scored['window_end'], hours_loaded=scored['window_hours_loaded'])
+        print(f'Stars: {head}' + (f'\n{warning}' if warning else ''))
+    print()
+    for i, r in enumerate(rows, 1):
+        stars = ''
+        if r['stars_gained'] is not None:
+            est = '' if r['source'] == 'measured' else f" ({r['source']})"
+            stars = f"  +{r['stars_gained']} stars{est}"
+        print(f"{i:>2}. {r['name']}  match {r['similarity']:.2f}{stars}  [{r['language'] or '-'}]")
+        if r['description']:
+            print(f"    {r['description'][:110]}")
 
 
 def cmd_status(conn, a):
@@ -177,6 +201,11 @@ def parser():
     s.add_argument('--include-lists', action='store_true', help='keep awesome-lists, tutorials, forks, archived')
     s.add_argument('--measured-only', action='store_true', help='only repos with exact GitHub counts')
     list_args(s)
+    s = add('search', cmd_search, 'find repos by meaning (pip install -e ".[search]")')
+    s.add_argument('query', help='what the repo does, in your own words, e.g. "debloat a smart TV"')
+    s.add_argument('--window', choices=list(score.WINDOWS), default='7d', help='window for the star numbers')
+    s.add_argument('--include-lists', action='store_true', help='keep awesome-lists, tutorials, forks, archived')
+    list_args(s)
     list_args(add('breakouts', cmd_breakouts, 'young repos that are speeding up'))
     add('status', cmd_status, 'what data is stored')
     s = add('schedule', cmd_schedule, 'run update automatically in the background (macOS launchd)')
@@ -195,7 +224,7 @@ def main(argv=None):
     conn = db.connect()
     try:
         a.fn(conn, a)
-    except github.GitHubError as e:
+    except (github.GitHubError, search.SearchUnavailable) as e:
         sys.exit(str(e))
 
 
