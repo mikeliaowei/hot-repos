@@ -44,9 +44,9 @@ def languages(window):
     return sorted({r['language'] for r in score.compute(db.connect(), window) if r['language']})
 
 
-def table(rows, key):
+def table(rows, key, empty='Nothing here yet. Run `hotrepos update`, or loosen the filters.'):
     if not rows:
-        st.info('Nothing here yet. Run `hotrepos update`, or loosen the filters.', icon=':material/inbox:')
+        st.info(empty, icon=':material/inbox:')
         return None
     # Search results may include repos with no stars in the window; any scored row gives the window's hours.
     scored = next((r for r in rows if r['window_end']), None)
@@ -154,8 +154,12 @@ with st.container(border=True):
 trending_tab, breakouts_tab, search_tab = st.tabs([':material/trending_up: Trending', ':material/rocket_launch: Breakouts',
                                                   ':material/manage_search: Search'])
 with trending_tab:
-    picked = table(load('trending', window, None if language == 'Any' else language, topic.strip() or None,
-                        limit, include_lists), 'trending')
+    rows = load('trending', window, None if language == 'Any' else language, topic.strip() or None, limit,
+                include_lists)
+    # The Topic box only matches exact GitHub tags, so a phrase typed there usually matches nothing.
+    empty = {'empty': f'No repo here has the topic "{topic.strip()}". Topics are exact GitHub tags, like `agents`. '
+                      'To find repos by what they do, use the Search tab.'} if topic.strip() else {}
+    picked = table(rows, 'trending', **empty)
     if picked:
         detail(picked)
 with breakouts_tab:

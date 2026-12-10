@@ -56,8 +56,11 @@ class UITest(unittest.TestCase):
         self.assertEqual(at.metric[2].value, '1')  # measured exactly
         at.selectbox(key="language").select('Rust').run()
         self.assertEqual(len(at.dataframe[0].value), 1)
-        at.text_input(key="topic").input('nope').run()
-        self.assertIn('Nothing here yet', at.info[0].value)
+        at.text_input(key="topic").input('agent development').run()
+        # The data is fine: say the topic matched nothing, and where searching by meaning lives.
+        self.assertIn('No repo here has the topic "agent development"', at.info[0].value)
+        self.assertIn('Search tab', at.info[0].value)
+        self.assertNotIn('hotrepos update', at.info[0].value)
 
     def test_detail_view(self):
         self.seed()
