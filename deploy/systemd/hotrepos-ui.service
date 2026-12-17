@@ -1,0 +1,14 @@
+[Unit]
+Description=hot-repos web UI
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=hotrepos
+Environment=HOTREPOS_DB=/var/lib/hotrepos/hotrepos.db HF_HOME=/var/lib/hotrepos/huggingface
+ExecStart=/opt/hot-repos/.venv/bin/hotrepos ui --host 127.0.0.1 --port 8501
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

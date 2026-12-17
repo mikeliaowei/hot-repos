@@ -643,6 +643,15 @@ class ErrorMessageTest(unittest.TestCase):
             self.assertEqual(str(exit_.exception), 'GitHub rejected it')
         os.environ.pop('HOTREPOS_DB', None)
 
+    def test_ui_listens_on_localhost_unless_given_a_host(self):
+        for args, host in (([], '127.0.0.1'), (['--host', '0.0.0.0'], '0.0.0.0')):
+            with mock.patch.object(cli.subprocess, 'run') as run:
+                cli.main(['ui', '--port', '1', *args])
+            argv = run.call_args.args[0]
+            self.assertEqual(argv[argv.index('--server.address') + 1], host)
+            self.assertEqual(argv[argv.index('--server.port') + 1], '1')
+        os.environ.pop('HOTREPOS_DB', None)
+
     def test_ui_refuses_a_busy_port(self):
         import socket
         with socket.socket() as s:

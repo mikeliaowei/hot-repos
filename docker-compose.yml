@@ -1,0 +1,28 @@
+# hot-repos on a server: the web UI, an hourly updater, and a Cloudflare Tunnel that publishes the UI.
+# Setup: cp .env.example .env, fill it in, then `docker compose up -d --build`. See "Host it on a server" in README.
+services:
+  ui:
+    build: .
+    image: hot-repos
+    restart: unless-stopped
+    volumes: [data:/data]
+
+  updater:
+    image: hot-repos
+    depends_on: [ui]
+    restart: unless-stopped
+    environment:
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+    volumes: [data:/data]
+    command: ["sh", "-c", "while true; do hotrepos update; sleep 3600; done"]
+
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.1
+    restart: unless-stopped
+    depends_on: [ui]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env}
+    command: ["tunnel", "--no-autoupdate", "run"]
+
+volumes:
+  data:

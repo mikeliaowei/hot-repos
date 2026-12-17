@@ -74,7 +74,7 @@ The MCP server only reads the local database, so it doesn't need the token.
 
 ## Scheduled updates
 
-Let hot-repos update itself instead of running `update` by hand. On macOS:
+Let hot-repos update itself instead of running `update` by hand (on a server, see "Host it on a server"). On macOS:
 
 ```bash
 .venv/bin/hotrepos schedule on             # update now, then every hour (--every 6 for every 6 hours)
@@ -147,6 +147,49 @@ nothing is indexed or stored: every search reads the current data.
 A Streamlit page with Trending, Breakouts and Search tabs, filters for window, language and topic, and a detail
 view (stars per day, score parts) when you select a row. The Search tab needs the search extra too:
 `pip install -e ".[ui,search]"`.
+
+## Host it on a server
+
+Run the UI on a Linux server and publish it at your own domain (here `hotrepos.deepairesearch.dev`) through a
+[Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/). The tunnel
+connects out from the server to Cloudflare, so the server opens no ports and Cloudflare handles HTTPS. A small VPS
+is enough (1 vCPU, 1-2 GB RAM).
+
+**1. Create the tunnel** (domain on Cloudflare). In the Cloudflare dashboard open **Zero Trust > Networks >
+Tunnels > Create a tunnel**, choose **Cloudflared**, name it `hot-repos`, and copy the token (the long value after
+`--token`). Under **Public Hostname** add subdomain `hotrepos`, domain `deepairesearch.dev`, type `HTTP`, URL
+`ui:8501` with Docker or `localhost:8501` without it. Cloudflare creates the DNS record.
+
+**2a. With Docker** (`docker compose version` works on the server):
+
+```bash
+git clone https://github.com/mikeliaowei/hot-repos.git && cd hot-repos
+cp .env.example .env && chmod 600 .env    # put TUNNEL_TOKEN and GITHUB_TOKEN in it
+docker compose up -d --build
+docker compose logs -f updater            # the first update takes a few minutes
+```
+
+Three containers run: `ui`, `updater` (runs `hotrepos update` every hour) and `tunnel`. The database and the
+search model are kept in the `data` volume. To deploy a new version: `git pull && docker compose up -d --build`.
+
+**2b. Without Docker** (Ubuntu/Debian with Python 3.11+, systemd):
+
+```bash
+sudo useradd --system --home /var/lib/hotrepos --create-home hotrepos
+sudo git clone https://github.com/mikeliaowei/hot-repos.git /opt/hot-repos
+sudo python3 -m venv /opt/hot-repos/.venv && sudo /opt/hot-repos/.venv/bin/pip install "/opt/hot-repos[ui,search]"
+echo 'GITHUB_TOKEN=github_pat_...' | sudo tee /etc/hotrepos.env >/dev/null && sudo chmod 600 /etc/hotrepos.env
+sudo cp /opt/hot-repos/deploy/systemd/* /etc/systemd/system/ && sudo systemctl daemon-reload
+sudo systemctl enable --now hotrepos-ui.service hotrepos-update.timer
+sudo systemctl start hotrepos-update.service   # first update now (a few minutes)
+```
+
+Then install cloudflared ([packages](https://pkg.cloudflare.com/)) and run `sudo cloudflared service install
+<TUNNEL_TOKEN>`. Logs: `journalctl -u hotrepos-update -f`. To deploy a new version: `sudo git -C /opt/hot-repos
+pull && sudo /opt/hot-repos/.venv/bin/pip install "/opt/hot-repos[ui,search]" && sudo systemctl restart
+hotrepos-ui`.
+
+The site is public and read-only: visitors can browse and search, but can't start updates or see the token.
 
 ## Agent tools (MCP)
 

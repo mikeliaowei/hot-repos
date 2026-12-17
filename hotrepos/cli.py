@@ -2,6 +2,9 @@
 
 import argparse
 import json
+import os
+import socket
+import subprocess
 import sys
 from datetime import datetime, timedelta
 
@@ -126,15 +129,12 @@ def cmd_serve(conn, a):
 
 
 def cmd_ui(conn, a):
-    import os
-    import socket
-    import subprocess
     with socket.socket() as s:
         if s.connect_ex(('127.0.0.1', a.port)) == 0:
             sys.exit(f'Port {a.port} is in use: the hot-repos UI may already be running at http://127.0.0.1:{a.port}. '
                      f'Stop it first, or pick another port with --port {a.port + 1}.')
     app = os.path.join(os.path.dirname(__file__), 'ui.py')
-    subprocess.run([sys.executable, '-m', 'streamlit', 'run', app, '--server.address', '127.0.0.1',
+    subprocess.run([sys.executable, '-m', 'streamlit', 'run', app, '--server.address', a.host,
                     '--server.port', str(a.port), '--browser.gatherUsageStats', 'false',
                     # headless skips Streamlit's first-run email prompt, which would block without a terminal
                     '--server.headless', 'true', '--client.toolbarMode', 'viewer', *theme_flags()], check=False)
@@ -212,14 +212,16 @@ def parser():
     s.add_argument('action', choices=['on', 'off', 'status'])
     s.add_argument('--every', type=int, default=1, help='hours between updates (default 1; with "on")')
     add('serve', cmd_serve, 'run the MCP server on stdio')
-    add('ui', cmd_ui, 'open the Streamlit UI (pip install -e ".[ui]")').add_argument('--port', type=int, default=8501)
+    s = add('ui', cmd_ui, 'open the Streamlit UI (pip install -e ".[ui]")')
+    s.add_argument('--port', type=int, default=8501)
+    s.add_argument('--host', default='127.0.0.1',
+                   help='address to listen on (default 127.0.0.1; 0.0.0.0 inside a container)')
     return p
 
 
 def main(argv=None):
     a = parser().parse_args(argv)
     if a.db:
-        import os
         os.environ['HOTREPOS_DB'] = a.db
     conn = db.connect()
     try:

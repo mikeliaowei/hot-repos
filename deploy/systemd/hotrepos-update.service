@@ -1,0 +1,12 @@
+[Unit]
+Description=hot-repos data update
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=hotrepos
+Environment=HOTREPOS_DB=/var/lib/hotrepos/hotrepos.db PYTHONUNBUFFERED=1
+# Holds GITHUB_TOKEN=...; readable by root only.
+EnvironmentFile=-/etc/hotrepos.env
+ExecStart=/opt/hot-repos/.venv/bin/hotrepos update
