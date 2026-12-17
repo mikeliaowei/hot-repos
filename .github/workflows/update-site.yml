@@ -1,0 +1,71 @@
+# Hourly: update the database, export it, and deploy the website to Cloudflare.
+# One-time setup (secrets, first run): see "Website" in README.md.
+name: Update site
+
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write   # save the database to the "data" release
+
+concurrency:
+  group: update-site
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      HOTREPOS_DB: ${{ github.workspace }}/data/hotrepos.db
+      GH_TOKEN: ${{ github.token }}   # for the gh release commands
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install
+        run: pip install ".[search]"
+
+      - name: Cache the search model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-potion-base-8M
+
+      - name: Restore the database
+        run: |
+          mkdir -p data
+          gh release download data --pattern hotrepos.db --dir data \
+            || echo "No saved database yet: this run starts fresh and takes longer."
+
+      - name: Update
+        run: hotrepos update
+        env:
+          # A personal token allows 5,000 GitHub API requests an hour; the workflow's own token, 1,000.
+          GITHUB_TOKEN: ${{ secrets.HOTREPOS_GITHUB_TOKEN || github.token }}
+
+      - name: Save the database
+        if: ${{ !cancelled() && hashFiles('data/hotrepos.db') != '' }}
+        run: |
+          gh release view data >/dev/null 2>&1 || gh release create data --title "Data" --latest=false \
+            --notes "The hot-repos database, replaced every hour by the Update site workflow."
+          gh release upload data data/hotrepos.db --clobber
+
+      - name: Export the website data
+        if: ${{ !cancelled() && hashFiles('data/hotrepos.db') != '' }}
+        run: hotrepos export site
+
+      - name: Deploy to Cloudflare
+        if: ${{ !cancelled() && hashFiles('site/data.json') != '' }}
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: '4'
+          command: deploy

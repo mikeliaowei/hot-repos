@@ -74,7 +74,7 @@ The MCP server only reads the local database, so it doesn't need the token.
 
 ## Scheduled updates
 
-Let hot-repos update itself instead of running `update` by hand (on a server, see "Host it on a server"). On macOS:
+Let hot-repos update itself instead of running `update` by hand (for the website, see "Website"). On macOS:
 
 ```bash
 .venv/bin/hotrepos schedule on             # update now, then every hour (--every 6 for every 6 hours)
@@ -103,6 +103,8 @@ hotrepos search "what it does" [--window 1d|7d] [--limit 20] [--include-lists] [
 hotrepos update | collect | discover | measure
 hotrepos schedule on|off|status [--every 1]  # run update in the background (macOS)
 hotrepos status                            # what's stored, token present
+hotrepos export site                       # website data: site/data.json + search model (see "Website")
+hotrepos ui [--host 127.0.0.1] [--port 8501]  # Streamlit UI
 hotrepos serve                             # MCP server on stdio
 ```
 
@@ -148,48 +150,44 @@ A Streamlit page with Trending, Breakouts and Search tabs, filters for window, l
 view (stars per day, score parts) when you select a row. The Search tab needs the search extra too:
 `pip install -e ".[ui,search]"`.
 
-## Host it on a server
+## Website
 
-Run the UI on a Linux server and publish it at your own domain (here `hotrepos.deepairesearch.dev`) through a
-[Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/). The tunnel
-connects out from the server to Cloudflare, so the server opens no ports and Cloudflare handles HTTPS. A small VPS
-is enough (1 vCPU, 1-2 GB RAM).
+[hotrepos.deepairesearch.dev](https://hotrepos.deepairesearch.dev) is a free static site: Trending, Breakouts,
+semantic Search and a 14-day chart per repo, the same numbers as the CLI. No server runs it:
 
-**1. Create the tunnel** (domain on Cloudflare). In the Cloudflare dashboard open **Zero Trust > Networks >
-Tunnels > Create a tunnel**, choose **Cloudflared**, name it `hot-repos`, and copy the token (the long value after
-`--token`). Under **Public Hostname** add subdomain `hotrepos`, domain `deepairesearch.dev`, type `HTTP`, URL
-`ui:8501` with Docker or `localhost:8501` without it. Cloudflare creates the DNS record.
+- A GitHub Actions workflow (`.github/workflows/update-site.yml`) runs `hotrepos update` every hour, keeps the
+  database as an asset of this repo's `data` release, and runs `hotrepos export site`.
+- `hotrepos export site` writes `site/data.json` and the search model (`site/model/`, about 7 MB).
+- Cloudflare serves `site/` as a static-assets Worker (`wrangler.jsonc`). Search runs in the visitor's browser
+  (`site/search.js`), with the model `hotrepos search` uses.
 
-**2a. With Docker** (`docker compose version` works on the server):
+Free on both sides: Actions minutes are free for public repos, and Cloudflare doesn't charge for static-asset
+requests. The GitHub token stays a repository secret; the site only serves files.
 
-```bash
-git clone https://github.com/mikeliaowei/hot-repos.git && cd hot-repos
-cp .env.example .env && chmod 600 .env    # put TUNNEL_TOKEN and GITHUB_TOKEN in it
-docker compose up -d --build
-docker compose logs -f updater            # the first update takes a few minutes
-```
+**One-time setup**
 
-Three containers run: `ui`, `updater` (runs `hotrepos update` every hour) and `tunnel`. The database and the
-search model are kept in the `data` volume. To deploy a new version: `git pull && docker compose up -d --build`.
+1. **Cloudflare API token.** In the Cloudflare dashboard open **My Profile > API Tokens > Create Token**, use the
+   **Edit Cloudflare Workers** template, set Account Resources to your account and Zone Resources to
+   `deepairesearch.dev`, and create it.
+2. **Account ID.** Cloudflare dashboard > **Workers & Pages**: copy the Account ID on the right.
+3. **GitHub secrets.** In this repo on GitHub: **Settings > Secrets and variables > Actions > New repository
+   secret**. Add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Optional but recommended:
+   `HOTREPOS_GITHUB_TOKEN`, a token made as in "GitHub token" above (5,000 API requests an hour instead of the
+   workflow's 1,000, so more repos get exact counts).
+4. **First run.** **Actions > Update site > Run workflow.** The first run builds the database from scratch (about
+   15-30 minutes); later runs take a few minutes. The first deploy creates `hotrepos.deepairesearch.dev`. If it
+   fails because that hostname already has a DNS record, delete the record and run the workflow again.
 
-**2b. Without Docker** (Ubuntu/Debian with Python 3.11+, systemd):
+**Good to know**
 
-```bash
-sudo useradd --system --home /var/lib/hotrepos --create-home hotrepos
-sudo git clone https://github.com/mikeliaowei/hot-repos.git /opt/hot-repos
-sudo python3 -m venv /opt/hot-repos/.venv && sudo /opt/hot-repos/.venv/bin/pip install "/opt/hot-repos[ui,search]"
-echo 'GITHUB_TOKEN=github_pat_...' | sudo tee /etc/hotrepos.env >/dev/null && sudo chmod 600 /etc/hotrepos.env
-sudo cp /opt/hot-repos/deploy/systemd/* /etc/systemd/system/ && sudo systemctl daemon-reload
-sudo systemctl enable --now hotrepos-ui.service hotrepos-update.timer
-sudo systemctl start hotrepos-update.service   # first update now (a few minutes)
-```
+- GitHub can start scheduled runs 5-20 minutes late; the page says how old its data is.
+- GitHub pauses scheduled workflows in a repo with no commits for 60 days. If the site stops updating, open
+  **Actions > Update site** and choose **Enable workflow**.
+- Preview locally: `hotrepos export site && python3 -m http.server -d site 8000`, then open http://localhost:8000.
 
-Then install cloudflared ([packages](https://pkg.cloudflare.com/)) and run `sudo cloudflared service install
-<TUNNEL_TOKEN>`. Logs: `journalctl -u hotrepos-update -f`. To deploy a new version: `sudo git -C /opt/hot-repos
-pull && sudo /opt/hot-repos/.venv/bin/pip install "/opt/hot-repos[ui,search]" && sudo systemctl restart
-hotrepos-ui`.
-
-The site is public and read-only: visitors can browse and search, but can't start updates or see the token.
+**Your own server instead.** `hotrepos ui --host 0.0.0.0` serves the Streamlit UI to the network.
+`docker-compose.yml` runs it with an hourly updater and a Cloudflare Tunnel (`cp .env.example .env`, fill in the
+tokens, `docker compose up -d --build`); `deploy/systemd/` has units for servers without Docker.
 
 ## Agent tools (MCP)
 

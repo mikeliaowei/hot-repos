@@ -1,0 +1,8 @@
+// The website: a static-assets-only Cloudflare Worker serving site/ (data.json and model/ come from
+// `hotrepos export site`). Deployed hourly by .github/workflows/update-site.yml.
+{
+  "name": "hot-repos",
+  "compatibility_date": "2025-06-01",
+  "assets": { "directory": "./site" },
+  "routes": [{ "pattern": "hotrepos.deepairesearch.dev", "custom_domain": true }]
+}
