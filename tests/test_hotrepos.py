@@ -680,11 +680,10 @@ class ScheduleTest(unittest.TestCase):
         self.home = tmp.name
         self.db = os.path.join(tmp.name, 'h.db')
         self.plist = os.path.join(tmp.name, 'Library', 'LaunchAgents', schedule.LABEL + '.plist')
-        self.api_plist = os.path.join(tmp.name, 'Library', 'LaunchAgents', schedule.API_LABEL + '.plist')
 
-    def read_plist(self, path=None):
+    def read_plist(self):
         import plistlib
-        with open(path or self.plist, 'rb') as f:
+        with open(self.plist, 'rb') as f:
             return plistlib.load(f)
 
     def test_on_installs_an_hourly_update_job_for_this_database(self):
@@ -702,23 +701,9 @@ class ScheduleTest(unittest.TestCase):
         self.assertEqual((job['StandardOutPath'], job['StandardErrorPath']), (log, log))
         uid = os.getuid()
         self.assertEqual(calls, [['launchctl', 'bootout', f'gui/{uid}/{schedule.LABEL}'],
-                                 ['launchctl', 'bootstrap', f'gui/{uid}', self.plist],
-                                 ['launchctl', 'bootout', f'gui/{uid}/{schedule.API_LABEL}'],
-                                 ['launchctl', 'bootstrap', f'gui/{uid}', self.api_plist]])
+                                 ['launchctl', 'bootstrap', f'gui/{uid}', self.plist]])
         self.assertIn('every 1 hour', out)
         self.assertIn(log, out)
-        self.assertIn('http://127.0.0.1:8765', out)
-
-    def test_on_also_keeps_the_extension_api_running(self):
-        import sys
-        self.run_cli('on')
-        job = self.read_plist(self.api_plist)
-        self.assertEqual(job['Label'], schedule.API_LABEL)
-        self.assertEqual(job['ProgramArguments'],
-                         [sys.executable, '-m', 'hotrepos.cli', '--db', self.db, 'api', '--port', '8765'])
-        self.assertTrue(job['KeepAlive'])
-        self.assertTrue(job['RunAtLoad'])
-        self.assertNotIn('StartInterval', job)
 
     def test_every_sets_the_interval_in_hours(self):
         self.run_cli('on', '--every', '6')
@@ -728,9 +713,7 @@ class ScheduleTest(unittest.TestCase):
         self.run_cli('on')
         calls, out = self.run_cli('off')
         self.assertFalse(os.path.exists(self.plist))
-        self.assertFalse(os.path.exists(self.api_plist))
-        self.assertEqual(calls, [['launchctl', 'bootout', f'gui/{os.getuid()}/{schedule.LABEL}'],
-                                 ['launchctl', 'bootout', f'gui/{os.getuid()}/{schedule.API_LABEL}']])
+        self.assertEqual(calls, [['launchctl', 'bootout', f'gui/{os.getuid()}/{schedule.LABEL}']])
         self.assertIn('off', out)
 
     def test_off_when_not_installed_says_so(self):
@@ -744,13 +727,6 @@ class ScheduleTest(unittest.TestCase):
         self.run_cli('on', '--every', '2')
         _, out = self.run_cli('status')
         self.assertIn('on: every 2 hours', out)
-        self.assertIn('Extension API: on at http://127.0.0.1:8765', out)
-
-    def test_status_says_to_turn_on_again_when_only_the_old_update_job_is_installed(self):
-        self.run_cli('on')
-        os.remove(self.api_plist)
-        _, out = self.run_cli('status')
-        self.assertIn('Extension API: off. Run `hotrepos schedule on` again', out)
 
     def test_other_systems_are_pointed_at_cron(self):
         with self.assertRaises(SystemExit) as exit_:

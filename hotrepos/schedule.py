@@ -1,5 +1,4 @@
-"""Run `hotrepos update` in the background on a schedule, and keep the Chrome extension's local API running, as
-macOS launchd jobs."""
+"""Run `hotrepos update` in the background on a schedule, as a macOS launchd job."""
 
 import os
 import plistlib
@@ -7,22 +6,17 @@ import shutil
 import subprocess
 import sys
 
-from . import api, db
+from . import db
 
 LABEL = 'io.github.hotrepos.update'
-API_LABEL = 'io.github.hotrepos.api'
 
 
-def plist_path(label=LABEL):
-    return os.path.expanduser(f'~/Library/LaunchAgents/{label}.plist')
+def plist_path():
+    return os.path.expanduser(f'~/Library/LaunchAgents/{LABEL}.plist')
 
 
-def log_path(name='update'):
-    return os.path.expanduser(f'~/.local/share/hotrepos/{name}.log')
-
-
-def api_url():
-    return f'http://127.0.0.1:{api.DEFAULT_PORT}'
+def log_path():
+    return os.path.expanduser('~/.local/share/hotrepos/update.log')
 
 
 def require_macos():
@@ -33,10 +27,6 @@ def require_macos():
 
 def domain():
     return f'gui/{os.getuid()}'
-
-
-def command(*args):
-    return [sys.executable, '-m', 'hotrepos.cli', '--db', os.path.abspath(db.default_path()), *args]
 
 
 def job(every_hours):
@@ -51,7 +41,8 @@ def job(every_hours):
     env = {'PATH': ':'.join(dict.fromkeys(path)), 'PYTHONUNBUFFERED': '1'}
     return {
         'Label': LABEL,
-        'ProgramArguments': command('update'),
+        'ProgramArguments': [sys.executable, '-m', 'hotrepos.cli', '--db', os.path.abspath(db.default_path()),
+                             'update'],
         'StartInterval': every_hours * 3600,
         'RunAtLoad': True,
         'EnvironmentVariables': env,
@@ -61,52 +52,23 @@ def job(every_hours):
     }
 
 
-def api_job():
-    # KeepAlive restarts the API if it exits; RunAtLoad starts it at login.
-    return {
-        'Label': API_LABEL,
-        'ProgramArguments': command('api', '--port', str(api.DEFAULT_PORT)),
-        'KeepAlive': True,
-        'RunAtLoad': True,
-        'EnvironmentVariables': {'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'PYTHONUNBUFFERED': '1'},
-        'StandardOutPath': log_path('api'),
-        'StandardErrorPath': log_path('api'),
-        'ProcessType': 'Background',
-    }
-
-
-def install(spec):
-    path = plist_path(spec['Label'])
-    # Unload any earlier version first; bootstrap refuses a label that is already loaded.
-    subprocess.run(['launchctl', 'bootout', f"{domain()}/{spec['Label']}"], capture_output=True, check=False)
-    with open(path, 'wb') as f:
-        plistlib.dump(spec, f)
-    r = subprocess.run(['launchctl', 'bootstrap', domain(), path], capture_output=True, text=True, check=False)
-    if r.returncode != 0:
-        sys.exit(f'launchctl could not load {path}: {(r.stderr or r.stdout).strip()}')
-
-
-def uninstall(label):
-    path = plist_path(label)
-    if not os.path.exists(path):
-        return False
-    subprocess.run(['launchctl', 'bootout', f'{domain()}/{label}'], capture_output=True, check=False)
-    os.remove(path)
-    return True
-
-
 def plural(n):
     return f'{n} hour' if n == 1 else f'{n} hours'
 
 
 def turn_on(every_hours):
     require_macos()
-    os.makedirs(os.path.dirname(plist_path()), exist_ok=True)
+    path = plist_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     os.makedirs(os.path.dirname(log_path()), exist_ok=True)
-    install(job(every_hours))
-    install(api_job())
+    # Unload any earlier version first; bootstrap refuses a label that is already loaded.
+    subprocess.run(['launchctl', 'bootout', f'{domain()}/{LABEL}'], capture_output=True, check=False)
+    with open(path, 'wb') as f:
+        plistlib.dump(job(every_hours), f)
+    r = subprocess.run(['launchctl', 'bootstrap', domain(), path], capture_output=True, text=True, check=False)
+    if r.returncode != 0:
+        sys.exit(f'launchctl could not load {path}: {(r.stderr or r.stdout).strip()}')
     print(f'Scheduled updates on: every {plural(every_hours)}, starting now. Log: {log_path()}')
-    print(f'Extension API on at {api_url()} (for the Chrome extension in extension/).')
     if not shutil.which('gh'):
         print('The job does not read GITHUB_TOKEN from your shell, and the gh CLI is not installed, so scheduled '
               'updates will only estimate. Install gh and run `gh auth login` (see "GitHub token" in the README).')
@@ -114,8 +76,13 @@ def turn_on(every_hours):
 
 def turn_off():
     require_macos()
-    removed = [uninstall(LABEL), uninstall(API_LABEL)]
-    print('Scheduled updates and extension API off.' if any(removed) else 'Scheduled updates are not on.')
+    path = plist_path()
+    if not os.path.exists(path):
+        print('Scheduled updates are not on.')
+        return
+    subprocess.run(['launchctl', 'bootout', f'{domain()}/{LABEL}'], capture_output=True, check=False)
+    os.remove(path)
+    print('Scheduled updates off.')
 
 
 def show_status():
@@ -127,7 +94,3 @@ def show_status():
     with open(path, 'rb') as f:
         every = plistlib.load(f).get('StartInterval', 3600) // 3600
     print(f'Scheduled updates: on: every {plural(every)}. Log: {log_path()}')
-    if os.path.exists(plist_path(API_LABEL)):
-        print(f'Extension API: on at {api_url()}')
-    else:
-        print('Extension API: off. Run `hotrepos schedule on` again to start it.')

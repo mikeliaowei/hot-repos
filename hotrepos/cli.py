@@ -120,11 +120,6 @@ def cmd_schedule(conn, a):
         schedule.show_status()
 
 
-def cmd_api(conn, a):
-    from . import api
-    api.serve(a.port)
-
-
 def cmd_serve(conn, a):
     from . import mcp_server
     mcp_server.main()
@@ -216,8 +211,6 @@ def parser():
     s = add('schedule', cmd_schedule, 'run update automatically in the background (macOS launchd)')
     s.add_argument('action', choices=['on', 'off', 'status'])
     s.add_argument('--every', type=int, default=1, help='hours between updates (default 1; with "on")')
-    add('api', cmd_api, 'serve the local API the Chrome extension reads (127.0.0.1 only)').add_argument(
-        '--port', type=int, default=8765)
     add('serve', cmd_serve, 'run the MCP server on stdio')
     add('ui', cmd_ui, 'open the Streamlit UI (pip install -e ".[ui]")').add_argument('--port', type=int, default=8501)
     return p
