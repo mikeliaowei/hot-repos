@@ -3,3 +3,7 @@ __pycache__/
 *.egg-info/
 *.db
 .env
+site/data.json
+site/data.json.tmp
+site/model/
+.wrangler/

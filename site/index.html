@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hot Repos</title>
+  <meta name="description" content="GitHub repositories gaining stars fastest right now, updated every hour.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔥</text></svg>">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <main>
+    <header class="hero">
+      <h1>Hot Repos</h1>
+      <p>GitHub repositories gaining stars fastest right now. Measured from GitHub's API and GH Archive, updated every hour.</p>
+      <p id="updated" class="muted"></p>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="View">
+      <button role="tab" data-tab="trending">Trending</button>
+      <button role="tab" data-tab="breakouts">Breakouts</button>
+      <button role="tab" data-tab="search">Search</button>
+    </nav>
+
+    <form id="controls" class="controls">
+      <div class="seg" role="radiogroup" aria-label="Window" data-for="window">
+        <button type="button" data-window="1d" role="radio">24 hours</button>
+        <button type="button" data-window="7d" role="radio">7 days</button>
+      </div>
+      <input id="query" type="search" placeholder="Describe what it does, e.g. debloat a smart TV" autocomplete="off" aria-label="Search">
+      <select id="language" aria-label="Language"><option value="">Any language</option></select>
+      <input id="topic" type="text" placeholder="Topic tag, e.g. agents" autocomplete="off" aria-label="Topic">
+      <label class="check"><input id="lists" type="checkbox"> Lists &amp; forks</label>
+    </form>
+
+    <p id="note" class="muted"></p>
+    <p id="warning" class="warning" hidden></p>
+    <ol id="rows" class="rows"></ol>
+    <div id="message" class="message" hidden></div>
+    <button id="more" class="more" type="button" hidden>Show more</button>
+
+    <footer class="muted">
+      <span>Numbers marked <em>estimated</em> are scaled from GH Archive's sample; unmarked ones are exact.</span>
+      <a href="https://github.com/mikeliaowei/hot-repos">Source on GitHub</a>
+    </footer>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

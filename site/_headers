@@ -1,0 +1,4 @@
+/data.json
+  Cache-Control: no-cache
+/model/*
+  Cache-Control: public, max-age=86400
