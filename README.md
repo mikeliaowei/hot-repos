@@ -101,7 +101,8 @@ hotrepos top [--window 1d|7d] [--language Rust] [--topic agents] [--limit 20] [-
 hotrepos breakouts [--limit 10] [--json]   # repos under 60 days old that are speeding up
 hotrepos search "what it does" [--window 1d|7d] [--limit 20] [--include-lists] [--json]   # find repos by meaning
 hotrepos update | collect | discover | measure
-hotrepos schedule on|off|status [--every 1]  # run update in the background (macOS)
+hotrepos schedule on|off|status [--every 1]  # run update in the background (macOS), plus the extension's API
+hotrepos api [--port 8765]                 # the local API the Chrome extension reads
 hotrepos status                            # what's stored, token present
 hotrepos serve                             # MCP server on stdio
 ```
@@ -147,6 +148,20 @@ nothing is indexed or stored: every search reads the current data.
 A Streamlit page with Trending, Breakouts and Search tabs, filters for window, language and topic, and a detail
 view (stars per day, score parts) when you select a row. The Search tab needs the search extra too:
 `pip install -e ".[ui,search]"`.
+
+## Chrome extension
+
+A toolbar popup with Trending, Breakouts and semantic Search, reading the data on this Mac.
+
+1. Run `.venv/bin/hotrepos schedule on`. Besides the hourly update it keeps a small read-only API running at
+   `http://127.0.0.1:8765` (`hotrepos api` runs it by hand). It answers only this computer, and refuses requests
+   from web pages.
+2. In Chrome open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick the
+   `extension/` folder. Pin hot-repos from the puzzle-piece menu.
+
+Search needs the search extra (`pip install -e ".[search]"`). If the popup says hot-repos isn't running, run
+`hotrepos schedule status`; the API's log is `~/.local/share/hotrepos/api.log`. After pulling changes to
+`extension/`, press the reload button on its card in `chrome://extensions`.
 
 ## Agent tools (MCP)
 
