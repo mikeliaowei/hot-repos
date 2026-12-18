@@ -59,7 +59,10 @@ jobs:
 
       - name: Export the website data
         if: ${{ !cancelled() && hashFiles('data/hotrepos.db') != '' }}
-        run: hotrepos export site
+        # The live data.json is last hour's board; the site shows how each repo moved since then.
+        run: |
+          curl -fsS --max-time 30 -o previous.json https://hotrepos.deepairesearch.dev/data.json || rm -f previous.json
+          hotrepos export site --previous previous.json
 
       - name: Deploy to Cloudflare
         if: ${{ !cancelled() && hashFiles('site/data.json') != '' }}

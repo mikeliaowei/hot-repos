@@ -3,47 +3,82 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Hot Repos</title>
-  <meta name="description" content="GitHub repositories gaining stars fastest right now, updated every hour.">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔥</text></svg>">
+  <title>Hot Repos · GitHub repos gaining stars fastest</title>
+  <meta name="description" content="A live board of the GitHub repositories gaining stars fastest right now, updated every hour, with search by meaning.">
+  <meta name="theme-color" content="#0b0d10">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%230b0d10'/><g fill='%23ffd400'><rect x='3' y='3' width='4' height='2'/><rect x='9' y='3' width='4' height='2'/><rect x='3' y='7' width='4' height='2'/><rect x='9' y='7' width='4' height='2'/><rect x='3' y='11' width='4' height='2'/></g></svg>">
+  <link rel="preload" href="fonts/barlow-semi-condensed-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
+  <header class="top">
+    <div class="top-inner">
+      <a class="mark" href="./" aria-label="Hot Repos home">
+        <svg viewBox="0 0 20 16" aria-hidden="true"><g fill="currentColor"><rect x="0" y="0" width="5" height="3"/><rect x="7" y="0" width="5" height="3"/><rect x="14" y="0" width="6" height="3"/><rect x="0" y="6.5" width="5" height="3"/><rect x="7" y="6.5" width="5" height="3"/><rect x="14" y="6.5" width="6" height="3" class="lit"/><rect x="0" y="13" width="5" height="3"/><rect x="7" y="13" width="5" height="3"/></g></svg>
+        <span>Hot Repos</span>
+      </a>
+      <nav class="tabs" aria-label="View">
+        <button type="button" data-tab="trending">Trending</button>
+        <button type="button" data-tab="breakouts">Breakouts</button>
+        <button type="button" data-tab="search">Search</button>
+      </nav>
+      <p class="clock" id="clock"></p>
+    </div>
+  </header>
+
   <main>
-    <header class="hero">
-      <h1>Hot Repos</h1>
-      <p>GitHub repositories gaining stars fastest right now. Measured from GitHub's API and GH Archive, updated every hour.</p>
-      <p id="updated" class="muted"></p>
-    </header>
-
-    <nav class="tabs" role="tablist" aria-label="View">
-      <button role="tab" data-tab="trending">Trending</button>
-      <button role="tab" data-tab="breakouts">Breakouts</button>
-      <button role="tab" data-tab="search">Search</button>
-    </nav>
-
-    <form id="controls" class="controls">
-      <div class="seg" role="radiogroup" aria-label="Window" data-for="window">
-        <button type="button" data-window="1d" role="radio">24 hours</button>
-        <button type="button" data-window="7d" role="radio">7 days</button>
+    <form id="controls" class="controls" role="search" aria-label="Filter the board">
+      <div class="seg" role="group" aria-label="Window">
+        <button type="button" data-window="1d">24 hours</button>
+        <button type="button" data-window="7d">7 days</button>
       </div>
-      <input id="query" type="search" placeholder="Describe what it does, e.g. debloat a smart TV" autocomplete="off" aria-label="Search">
-      <select id="language" aria-label="Language"><option value="">Any language</option></select>
-      <input id="topic" type="text" placeholder="Topic tag, e.g. agents" autocomplete="off" aria-label="Topic">
+      <label class="field query-field"><span class="sr">Search by meaning</span>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <input id="query" type="search" placeholder="Describe what it does, e.g. run LLMs locally on a laptop" autocomplete="off" enterkeyhint="search">
+      </label>
+      <label class="field"><span class="sr">Language</span>
+        <select id="language"><option value="">Any language</option></select>
+      </label>
+      <label class="field"><span class="sr">Topic tag</span>
+        <input id="topic" type="text" placeholder="Topic tag, e.g. agents" autocomplete="off" spellcheck="false">
+      </label>
       <label class="check"><input id="lists" type="checkbox"> Lists &amp; forks</label>
     </form>
 
-    <p id="note" class="muted"></p>
-    <p id="warning" class="warning" hidden></p>
-    <ol id="rows" class="rows"></ol>
-    <div id="message" class="message" hidden></div>
-    <button id="more" class="more" type="button" hidden>Show more</button>
+    <div class="status-line">
+      <p id="note"></p>
+      <p id="moves"></p>
+    </div>
+    <div id="warning" class="warning" role="status" hidden>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 5.5v5.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="10" cy="14.2" r="1.1" fill="currentColor"/></svg>
+      <p></p>
+    </div>
 
-    <footer class="muted">
-      <span>Numbers marked <em>estimated</em> are scaled from GH Archive's sample; unmarked ones are exact.</span>
-      <a href="https://github.com/mikeliaowei/hot-repos">Source on GitHub</a>
-    </footer>
+    <div class="board-wrap">
+      <table class="board" id="board">
+        <caption class="sr" id="caption">Repositories gaining stars fastest</caption>
+        <thead>
+          <tr>
+            <th scope="col" class="rk">#</th>
+            <th scope="col" class="repo">Repository</th>
+            <th scope="col" class="lang">Language</th>
+            <th scope="col" class="num" id="gained-head">Gained</th>
+            <th scope="col" class="num tot">Total</th>
+            <th scope="col" class="st" id="status-head">Status</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div id="message" class="message" hidden></div>
+      <button id="more" class="more" type="button" hidden>Show 50 more</button>
+    </div>
   </main>
+
+  <footer class="foot">
+    <p><span class="tag">est</span> Estimated: scaled from GH Archive's sample of star events. Unmarked numbers are exact, counted from GitHub's stargazer list.</p>
+    <p>Ranked by stars gained, how fast that is speeding up, and how young the repo is. Updated every hour. <a href="https://github.com/mikeliaowei/hot-repos">Source on GitHub</a></p>
+  </footer>
   <script type="module" src="app.js"></script>
 </body>
 </html>

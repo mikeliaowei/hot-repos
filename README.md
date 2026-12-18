@@ -103,7 +103,7 @@ hotrepos search "what it does" [--window 1d|7d] [--limit 20] [--include-lists] [
 hotrepos update | collect | discover | measure
 hotrepos schedule on|off|status [--every 1]  # run update in the background (macOS)
 hotrepos status                            # what's stored, token present
-hotrepos export site                       # website data: site/data.json + search model (see "Website")
+hotrepos export site [--previous old.json] # website data: site/data.json + search model (see "Website")
 hotrepos ui [--host 127.0.0.1] [--port 8501]  # Streamlit UI
 hotrepos serve                             # MCP server on stdio
 ```
@@ -158,6 +158,8 @@ semantic Search and a 14-day chart per repo, the same numbers as the CLI. No ser
 - A GitHub Actions workflow (`.github/workflows/update-site.yml`) runs `hotrepos update` every hour, keeps the
   database as an asset of this repo's `data` release, and runs `hotrepos export site`.
 - `hotrepos export site` writes `site/data.json` and the search model (`site/model/`, about 7 MB).
+  The workflow passes `--previous` with the live `data.json`, so the board's Status column shows how each repo
+  moved since the last hourly board.
 - Cloudflare serves `site/` as a static-assets Worker (`wrangler.jsonc`). Search runs in the visitor's browser
   (`site/search.js`), with the model `hotrepos search` uses.
 

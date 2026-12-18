@@ -71,8 +71,23 @@ def _stars_per_day(conn, names):
     return out
 
 
-def export(conn, out_dir, model=None):
+def _previous_ranks(path):
+    """(generated_at, {window: {name: rank}}) from the last published data.json, or (None, None) without one."""
+    try:
+        with open(path, encoding='utf-8') as f:
+            prev = json.load(f)
+        names = [r['name'] for r in prev['repos']]
+        ranks = {w: {names[e['i']]: n for n, e in enumerate(rows, 1)} for w, rows in prev['trending'].items()}
+        return prev['generated_at'], ranks
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return None, None
+
+
+def export(conn, out_dir, model=None, previous=None):
+    """Write data.json and model/ into out_dir. `previous` is the last published data.json, so each trending row
+    can carry its rank on that board (prev_rank: None for a new entry)."""
     model = model or load_model()
+    previous_at, previous_ranks = _previous_ranks(previous) if previous else (None, None)
     repos, index = [], {}
 
     def repo_index(meta):
@@ -100,6 +115,10 @@ def export(conn, out_dir, model=None):
         scored = score.compute(conn, window)
         rows = scored[:TRENDING_ROWS]
         trending[window] = [entry(r) for r in rows]
+        if previous_ranks is not None:
+            ranks = previous_ranks.get(window, {})
+            for e, r in zip(trending[window], rows):
+                e['prev_rank'] = ranks.get(r['name'])
         more_stats[window] = [entry(r) for r in scored[TRENDING_ROWS:] if r['name'] in index and index[r['name']] < searchable]
         end = rows[0]['window_end'] if rows else db.hour_key(score.data_end(conn))
         windows[window] = {'end': end, 'hours': hours, 'hours_loaded': rows[0]['window_hours_loaded'] if rows else None}
@@ -120,7 +139,8 @@ def export(conn, out_dir, model=None):
               'repos_measured': conn.execute('SELECT COUNT(*) FROM measure_runs').fetchone()[0],
               'archive_hours': conn.execute("SELECT COUNT(*) FROM archive_hours WHERE status = 'ok'").fetchone()[0]}
     os.makedirs(out_dir, exist_ok=True)
-    data = {'generated_at': db.now_utc().isoformat(timespec='seconds'), 'stale_hours': score.STALE_HOURS,
+    data = {'generated_at': db.now_utc().isoformat(timespec='seconds'), 'previous_at': previous_at,
+            'stale_hours': score.STALE_HOURS,
             'windows': windows, 'status': status, 'repos': repos, 'trending': trending, 'more_stats': more_stats,
             'breakouts': breakouts,
             'vectors': vectors}

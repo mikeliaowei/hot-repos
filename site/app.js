@@ -1,9 +1,11 @@
-// Hot Repos website: renders data.json (written hourly by `hotrepos export`) and searches it in the browser.
+// Hot Repos website: renders data.json (written hourly by `hotrepos export`) as a live board, and searches it in the browser.
 import { Model, decodeBase64, similarities } from './search.js';
 
 const PAGE = 50;
 const WINDOW_NAMES = { '1d': 'Last 24 hours', '7d': 'Last 7 days' };
+const ALERT_MOVE = 3;  // rank jumps of this many places or more are lit
 const $ = (id) => document.getElementById(id);
+const SVG = 'http://www.w3.org/2000/svg';
 
 const state = { tab: 'trending', window: '7d', language: '', topic: '', lists: false, q: '', shown: PAGE };
 let data;
@@ -39,27 +41,41 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+function svgEl(tag, attrs = {}) {
+  const node = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  return node;
+}
+
+function arrow(up) {
+  const svg = svgEl('svg', { viewBox: '0 0 8 8', 'aria-hidden': 'true' });
+  svg.append(svgEl('path', { d: up ? 'M4 1 7.5 7h-7z' : 'M4 7 .5 1h7z', fill: 'currentColor' }));
+  return svg;
+}
+
 const fmt = (n) => n.toLocaleString('en-US');
-const compact = (n) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : fmt(n));
-const hourLabel = (key) => `${key.slice(0, 10)} ${key.slice(11, 13)}:00 UTC`;
+const compact = (n) => (n >= 10_000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : fmt(n));
 const hourDate = (key) => new Date(`${key}:00:00Z`);
+const utcTime = (date) => `${date.toISOString().slice(11, 16)} UTC`;
+const shortDate = (date) => date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
 function ago(date) {
   const minutes = Math.round((Date.now() - date) / 60000);
   if (minutes < 2) return 'just now';
-  if (minutes < 90) return `${minutes} minutes ago`;
+  if (minutes < 90) return `${minutes} min ago`;
   const hours = Math.round(minutes / 60);
-  return hours < 48 ? `${hours} hours ago` : `${Math.round(hours / 24)} days ago`;
+  return hours < 48 ? `${hours} h ago` : `${Math.round(hours / 24)} days ago`;
 }
 
 // Which hours a list counts, and a warning when the data is old or has gaps (same rules as the CLI).
 function windowNote(window) {
   const w = data.windows[window];
-  const note = `${WINDOW_NAMES[window]} up to ${hourLabel(w.end)}`;
+  const end = hourDate(w.end);
+  const note = `${WINDOW_NAMES[window]} to ${shortDate(end)} ${utcTime(end)}`;
   if (w.hours_loaded !== null && w.hours_loaded < 0.8 * w.hours) {
     return [note, `Only ${w.hours_loaded} of the ${w.hours} hours in this window have GH Archive data, so estimated counts are low.`];
   }
-  const behindHours = (Date.now() - hourDate(w.end)) / 3600000;
+  const behindHours = (Date.now() - end) / 3600000;
   if (behindHours > data.stale_hours) {
     return [note, `The data ends ${Math.round(behindHours)} hours ago; the hourly update may be paused.`];
   }
@@ -78,112 +94,195 @@ function trendingEntries() {
   });
 }
 
+// Board position of each repo in a window (1-based), before any filter.
+const boardRank = { '1d': new Map(), '7d': new Map() };
+
+// The status flap: how a repo moved since the last hourly board.
+function movement(entry) {
+  if (!data.previous_at || !entry || !('prev_rank' in entry)) return null;
+  const now = boardRank[state.window].get(entry.i);
+  if (entry.prev_rank === null) return { kind: 'new', text: 'New', title: 'Not on the board an hour ago' };
+  const delta = entry.prev_rank - now;
+  const title = `Board position ${now}, was ${entry.prev_rank}`;
+  if (delta === 0) return { kind: 'quiet', text: 'Steady', title };
+  return { kind: delta > 0 ? 'up' : 'down', delta: Math.abs(delta), text: `${delta > 0 ? 'Up' : 'Down'} ${Math.abs(delta)}`, title };
+}
+
+function statusChip(repo, entry, similarity, n) {
+  if (state.tab === 'search') {
+    return el('span', { className: 'chip quiet', textContent: `Match ${similarity.toFixed(2)}`, title: 'How close the description is to your search, 0 to 1' });
+  }
+  if (state.tab === 'breakouts') {
+    const days = repo.created_at ? Math.max(0, Math.floor((Date.now() - new Date(repo.created_at)) / 86400000)) : null;
+    return el('span', { className: 'chip quiet', textContent: days === null ? '—' : days === 1 ? '1 day old' : `${days} days old` });
+  }
+  const m = movement(entry);
+  if (!m) return el('span', { className: 'chip quiet', textContent: '—', title: 'No earlier board to compare with yet' });
+  const lit = m.kind === 'new' || (m.kind === 'up' && m.delta >= ALERT_MOVE);
+  const chip = el('span', { className: `chip ${lit ? 'alert' : m.kind}`, title: m.title });
+  if (m.kind === 'up' || m.kind === 'down') chip.append(arrow(m.kind === 'up'));
+  chip.append(m.text);
+  chip.style.setProperty('--n', n);
+  return chip;
+}
+
 function chart(days) {
   const end = new Date(`${data.windows['7d'].end.slice(0, 10)}T00:00:00Z`);
   const keys = [];
   for (let d = 13; d >= 0; d--) keys.push(new Date(end - d * 86400000).toISOString().slice(0, 10));
   const values = keys.map((k) => days.stars[k] || 0);
   const max = Math.max(...values, 1);
-  const W = 520, H = 120, base = H - 18, slot = W / 14;
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  svg.setAttribute('class', 'chart');
-  svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', `Stars per day: ${values.join(', ')}`);
+  const W = 520, H = 128, base = H - 22, slot = W / 14;
+  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'chart', role: 'img',
+    'aria-label': `Stars per day over the last 14 days: ${values.join(', ')}` });
+  svg.append(svgEl('line', { x1: 0, x2: W, y1: base + 0.5, y2: base + 0.5 }));
+  const peak = values.indexOf(Math.max(...values));
   values.forEach((v, n) => {
-    const h = Math.max(v ? 2 : 0, (v / max) * (base - 4));
-    const rect = document.createElementNS(svg.namespaceURI, 'rect');
-    Object.entries({ x: n * slot + 4, y: base - h, width: slot - 8, height: h, rx: 3 }).forEach(([k, val]) => rect.setAttribute(k, val));
-    const title = document.createElementNS(svg.namespaceURI, 'title');
-    title.textContent = `${keys[n]}: ${fmt(v)}`;
+    const h = Math.max(v ? 2 : 0, (v / max) * (base - 8));
+    const rect = svgEl('rect', { x: n * slot + 5, y: base - h, width: slot - 10, height: h, rx: 1.5 });
+    if (n === peak && v) rect.setAttribute('class', 'hot');
+    const title = svgEl('title');
+    title.textContent = `${shortDate(new Date(`${keys[n]}T00:00:00Z`))}: ${fmt(v)}`;
     rect.append(title);
     svg.append(rect);
   });
-  for (const [n, anchor] of [[0, 'start'], [13, 'end']]) {
-    const t = document.createElementNS(svg.namespaceURI, 'text');
-    Object.entries({ x: n === 0 ? 4 : W - 4, y: H - 4, 'text-anchor': anchor }).forEach(([k, val]) => t.setAttribute(k, val));
-    t.textContent = keys[n].slice(5);
+  for (const [n, anchor] of [[0, 'start'], [7, 'middle'], [13, 'end']]) {
+    const t = svgEl('text', { x: n === 0 ? 4 : n === 13 ? W - 4 : n * slot + slot / 2, y: H - 4, 'text-anchor': anchor });
+    t.textContent = shortDate(new Date(`${keys[n]}T00:00:00Z`)).toUpperCase();
     svg.append(t);
   }
   return svg;
 }
 
-function detail(repo, entry) {
-  const box = el('div', { className: 'detail' },
-    el('a', { href: `https://github.com/${repo.name}`, target: '_blank', rel: 'noopener', textContent: `Open ${repo.name} on GitHub ↗` }));
-  if (repo.days) {
-    box.append(chart(repo.days), el('div', { className: 'muted', textContent:
-      `Stars per day, last 14 days (${repo.days.source === 'measured' ? 'exact' : 'GH Archive sample, unscaled'})` }));
-  }
-  const facts = [];
-  if (repo.created_at) facts.push(`Created ${repo.created_at.slice(0, 10)}`);
-  if (repo.total_stars !== null) facts.push(`${fmt(repo.total_stars)} stars in total`);
-  if (entry?.stars_prev_window !== null && entry?.stars_prev_window !== undefined) {
-    facts.push(`${fmt(entry.stars_prev_window)} in the previous window`);
-  }
-  if (entry?.score_parts) {
-    facts.push(`score ${Object.entries(entry.score_parts).map(([k, v]) => `${k} ${v}`).join(' + ')} = ${entry.hot_score}`);
-  }
-  box.append(el('p', { className: 'muted', textContent: facts.join(' · ') }));
-  if (repo.topics.length) box.append(el('div', { className: 'topics' }, ...repo.topics.map((t) => el('span', { textContent: t }))));
-  return box;
+function cell(label, value, note) {
+  return el('div', {}, el('dt', { textContent: label }), el('dd', {}, value, note ? el('small', { textContent: note }) : null));
 }
 
-function row(rank, repo, entry, similarity) {
-  const meta = [repo.language || 'No language'];
-  if (repo.total_stars !== null) meta.push(`${compact(repo.total_stars)} total`);
-  if (entry && entry.stars_prev_window !== null && entry.acceleration) meta.push(`×${entry.acceleration >= 10 ? fmt(Math.round(entry.acceleration)) : entry.acceleration} vs previous`);
-  if (similarity !== undefined) meta.push(`match ${similarity.toFixed(2)}`);
-  const metaEl = el('span', { className: 'meta', textContent: meta.join(' · ') });
-  if (entry && entry.source !== 'measured') metaEl.append(el('span', { className: 'tag', textContent: entry.source }));
-  const toggle = el('button', { className: 'row-toggle', type: 'button' },
-    el('span', { className: 'rank', textContent: String(rank) }),
-    el('span', { className: 'name', textContent: repo.name }),
-    el('span', { className: 'stars', textContent: entry ? `+${fmt(entry.stars_gained)}` : '' }),
-    metaEl,
+function pass(repo, entry, id) {
+  const facts = [];
+  if (entry) {
+    const est = entry.source !== 'measured' ? entry.source : null;
+    facts.push(cell(`Gained ${state.window === '1d' ? '24 h' : '7 days'}`, `+${fmt(entry.stars_gained)}`, est));
+    facts.push(cell('Previous window', entry.stars_prev_window === null ? '—' : fmt(entry.stars_prev_window)));
+    facts.push(cell('Speed-up', entry.stars_prev_window === null || !entry.acceleration ? '—'
+      : `×${entry.acceleration >= 10 ? fmt(Math.round(entry.acceleration)) : entry.acceleration}`, 'vs previous'));
+  }
+  facts.push(cell('Total stars', repo.total_stars === null ? '—' : fmt(repo.total_stars)));
+  facts.push(cell('Created', repo.created_at ? shortDate(new Date(repo.created_at)) + ` ${repo.created_at.slice(0, 4)}` : '—'));
+  facts.push(cell('Language', repo.language || '—'));
+
+  const github = el('a', { className: 'btn', href: `https://github.com/${repo.name}`, target: '_blank', rel: 'noopener' }, 'Open on GitHub');
+  const ext = svgEl('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' });
+  ext.append(svgEl('path', { d: 'M4.5 1.5h6v6M10.5 1.5 4 8M8.5 7.5v3h-7v-7h3', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.4' }));
+  github.append(ext);
+  const actions = el('div', { className: 'actions' }, github);
+  if (entry?.score_parts) {
+    const parts = Object.entries(entry.score_parts).map(([k, v]) => `${k.replace('_adj', '')} ${v}`).join(' + ');
+    actions.append(el('span', { className: 'score', textContent: `Score ${parts} = ${entry.hot_score}` }));
+  }
+
+  const main = el('div', {}, repo.description ? el('p', { className: 'full-desc', textContent: repo.description }) : null,
+    el('dl', {}, ...facts), actions);
+  if (repo.description) main.querySelector('dl').style.marginTop = '14px';
+
+  const aside = el('div', { className: 'aside' });
+  if (repo.days) {
+    aside.append(chart(repo.days), el('p', { className: 'chart-cap', textContent:
+      `Stars per day, last 14 days. ${repo.days.source === 'measured' ? 'Exact.' : 'From the GH Archive sample, not scaled.'}` }));
+  }
+  if (repo.topics.length) {
+    aside.append(el('div', { className: 'topics' }, ...repo.topics.map((t) => {
+      const b = el('button', { type: 'button', textContent: t, title: `Show trending repos tagged ${t}` });
+      b.addEventListener('click', () => update({ tab: 'trending', topic: t }));
+      return b;
+    })));
+  }
+  const tr = el('tr', { className: 'pass-row', id }, el('td', { colSpan: 6 }, el('div', { className: 'pass' }, main, aside)));
+  return tr;
+}
+
+let rowId = 0;
+function row(rank, repo, entry, similarity, n) {
+  const id = `pass-${++rowId}`;
+  const [owner, name] = repo.name.split('/');
+  const toggle = el('button', { type: 'button' },
+    el('span', { className: 'nm' }, el('span', { className: 'owner', textContent: `${owner}/` }), name),
     repo.description ? el('span', { className: 'desc', textContent: repo.description }) : null);
   toggle.setAttribute('aria-expanded', 'false');
-  const li = el('li', {}, toggle);
-  toggle.addEventListener('click', () => {
+  toggle.setAttribute('aria-controls', id);
+
+  const gained = el('td', { className: 'num' });
+  if (entry) {
+    gained.append(el('span', { className: 'gain', textContent: `+${fmt(entry.stars_gained)}` }));
+    if (entry.source !== 'measured') gained.append(el('span', { className: 'tag', textContent: entry.source === 'estimated' ? 'est' : 'snap', title: entry.source === 'estimated' ? 'Estimated from the GH Archive sample' : 'From star-count snapshots' }));
+  } else gained.textContent = '—';
+
+  const tr = el('tr', { className: 'r' },
+    el('td', { className: 'rk', textContent: String(rank) }),
+    el('td', { className: 'repo' }, toggle),
+    el('td', { className: 'lang', textContent: repo.language || '—' }),
+    gained,
+    el('td', { className: 'num tot', textContent: repo.total_stars === null ? '—' : compact(repo.total_stars) }),
+    el('td', { className: 'st' }, statusChip(repo, entry, similarity, n)));
+
+  const flip = () => {
     const open = toggle.getAttribute('aria-expanded') === 'true';
     toggle.setAttribute('aria-expanded', String(!open));
-    if (open) li.querySelector('.detail').remove();
-    else li.append(detail(repo, entry));
-  });
-  return li;
+    tr.classList.toggle('open', !open);
+    if (open) $(id)?.remove();
+    else tr.after(pass(repo, entry, id));
+  };
+  toggle.addEventListener('click', flip);
+  tr.addEventListener('click', (e) => { if (!e.target.closest('button, a')) flip(); });
+  return tr;
 }
 
-function showMessage(title, text) {
+function showMessage(title, text, loading = false) {
   $('rows').replaceChildren();
+  $('board').hidden = true;
   $('more').hidden = true;
-  $('message').replaceChildren(el('strong', { textContent: title }), text);
+  $('message').replaceChildren(el('strong', { textContent: title }), el('p', { textContent: text }),
+    loading ? el('span', { className: 'loading', role: 'progressbar', ariaLabel: 'Loading' }) : null);
   $('message').hidden = false;
 }
 
 function showRows(items) {
   $('message').hidden = true;
-  $('rows').replaceChildren(...items.slice(0, state.shown).map((args, n) => row(n + 1, ...args)));
+  $('board').hidden = false;
+  $('rows').replaceChildren(...items.slice(0, state.shown).map((args, n) => row(n + 1, ...args, n)));
   $('more').hidden = items.length <= state.shown;
 }
 
-function showNote(window, prefix = '') {
+function setHeads(gained, status, caption) {
+  $('gained-head').textContent = gained;
+  $('status-head').textContent = status;
+  $('caption').textContent = caption;
+}
+
+function showNote(window, moves = false) {
   const [note, warning] = windowNote(window);
-  $('note').textContent = prefix + note;
-  $('warning').textContent = warning;
+  $('note').textContent = note;
+  $('moves').replaceChildren();
+  if (moves && data.previous_at) {
+    $('moves').append('Status: moves since the ', el('b', { textContent: utcTime(new Date(data.previous_at)) }), ' board');
+  }
+  $('warning').querySelector('p').textContent = warning;
   $('warning').hidden = !warning;
 }
 
 async function renderSearch() {
+  setHeads(`Gained ${state.window === '1d' ? '24h' : '7d'}`, 'Match', `Repositories matching “${state.q}”`);
   if (!state.q) {
     $('note').textContent = '';
+    $('moves').replaceChildren();
     $('warning').hidden = true;
-    showMessage('Search by meaning', 'Describe what a repo does in your own words and press Enter. Covers every repo tracked, not only trending ones.');
+    showMessage('Search by meaning', 'Describe what a repo does in your own words and press Enter. It searches every tracked repo, not only the trending ones.');
     return;
   }
   const run = ++searchRun;
-  showNote(state.window, 'Stars: ');
+  showNote(state.window);
   if (!modelPromise) {
-    showMessage('Loading the search model…', 'About 7 MB, downloaded once and then cached by your browser.');
+    showMessage('Loading the search model', 'About 7 MB, downloaded once and then kept by your browser.', true);
     modelPromise = Model.load('model/');
   }
   let model;
@@ -191,7 +290,7 @@ async function renderSearch() {
     model = await modelPromise;
   } catch (e) {
     modelPromise = null;
-    if (run === searchRun) showMessage('Search is unavailable right now', String(e.message || e));
+    if (run === searchRun) showMessage('Search is unavailable right now', `Reload the page to try again. (${e.message || e})`);
     return;
   }
   if (run !== searchRun) return;
@@ -210,33 +309,42 @@ async function renderSearch() {
 }
 
 function render() {
-  for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === state.tab));
-  for (const b of document.querySelectorAll('.seg button')) b.setAttribute('aria-checked', String(b.dataset.window === state.window));
-  $('query').hidden = state.tab !== 'search';
-  $('language').hidden = $('topic').hidden = state.tab !== 'trending';
+  for (const b of document.querySelectorAll('.tabs button')) {
+    if (b.dataset.tab === state.tab) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  }
+  for (const b of document.querySelectorAll('.seg button')) b.setAttribute('aria-pressed', String(b.dataset.window === state.window));
+  $('query').closest('.field').hidden = state.tab !== 'search';
+  $('language').closest('.field').hidden = $('topic').closest('.field').hidden = state.tab !== 'trending';
   document.querySelector('.seg').hidden = state.tab === 'breakouts';
   $('query').value = state.q;
   $('language').value = state.language;
   $('topic').value = state.topic;
   $('lists').checked = state.lists;
   writeUrl();
+  if (!data) return;
 
   if (state.tab === 'search') return renderSearch();
   if (state.tab === 'breakouts') {
-    showNote('7d', 'Repos under 60 days old, fastest-rising first. ');
-    const items = data.breakouts.filter(({ i }) => !hidden(data.repos[i])).map((e) => [data.repos[e.i], e]);
+    setHeads('Gained 7d', 'Age', 'Young repositories speeding up fastest');
+    showNote('7d');
+    $('note').textContent = `Repos under 60 days old, fastest speed-up first · ${$('note').textContent}`;
+    const items = data.breakouts.filter(({ i }) => !hidden(data.repos[i])).map((e) => [data.repos[e.i], e, undefined]);
     return items.length ? showRows(items) : showMessage('Nothing here yet', 'No young repos are speeding up in this data.');
   }
-  showNote(state.window);
-  const items = trendingEntries().map((e) => [data.repos[e.i], e]);
+  setHeads(`Gained ${state.window === '1d' ? '24h' : '7d'}`, 'Status', 'Repositories gaining stars fastest');
+  showNote(state.window, true);
+  const items = trendingEntries().map((e) => [data.repos[e.i], e, undefined]);
   if (items.length) return showRows(items);
-  if (state.topic) return showMessage('No matches', `No trending repo has the topic tag "${state.topic}". Tags are exact, like agents. To find repos by what they do, use Search.`);
+  if (state.topic) return showMessage('No matches', `No trending repo has the topic tag “${state.topic}”. Tags are exact, like agents. To find repos by what they do, use Search.`);
   return showMessage('Nothing here', state.language ? `No ${state.language} repos in this window.` : 'No data yet.');
 }
 
 function update(changes) {
   Object.assign(state, changes, { shown: PAGE });
+  document.body.classList.remove('booting');
   render();
+  if (changes.tab || changes.topic !== undefined) window.scrollTo({ top: 0 });
 }
 
 function bind() {
@@ -261,6 +369,8 @@ function bind() {
 async function main() {
   readUrl();
   bind();
+  render();
+  showMessage('Loading the board', 'Fetching the latest hourly data.', true);
   try {
     const res = await fetch('data.json', { cache: 'no-cache' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -269,9 +379,13 @@ async function main() {
     showMessage('Couldn’t load the data', `Reload the page in a minute. (${e.message || e})`);
     return;
   }
+  for (const w of Object.keys(boardRank)) data.trending[w].forEach((e, n) => boardRank[w].set(e.i, n + 1));
   const languages = [...new Set(data.trending['7d'].concat(data.trending['1d']).map(({ i }) => data.repos[i].language).filter(Boolean))].sort();
   $('language').append(...languages.map((l) => el('option', { value: l, textContent: l })));
-  $('updated').textContent = `Updated ${ago(new Date(data.generated_at))} · ${fmt(data.status.repos_known)} repos tracked, ${fmt(data.status.repos_measured)} measured exactly`;
+  const updated = new Date(data.generated_at);
+  $('clock').replaceChildren('Updated ', el('b', { textContent: ago(updated) }), ` · ${fmt(data.status.repos_known)} repos · ${fmt(data.status.repos_measured)} exact`);
+  $('clock').title = `Board generated ${updated.toISOString().slice(0, 16).replace('T', ' ')} UTC; a new one is published every hour.`;
+  document.body.classList.add('booting');
   render();
 }
 

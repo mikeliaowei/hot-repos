@@ -125,7 +125,7 @@ def cmd_schedule(conn, a):
 
 def cmd_export(conn, a):
     from . import export
-    data = export.export(conn, a.dir)
+    data = export.export(conn, a.dir, previous=a.previous)
     print(f"Exported {len(data['repos'])} repos to {a.dir}")
 
 
@@ -217,8 +217,9 @@ def parser():
     s = add('schedule', cmd_schedule, 'run update automatically in the background (macOS launchd)')
     s.add_argument('action', choices=['on', 'off', 'status'])
     s.add_argument('--every', type=int, default=1, help='hours between updates (default 1; with "on")')
-    add('export', cmd_export, 'write the static website data (pip install -e ".[search]")').add_argument(
-        'dir', help='directory to write data.json and model/ into, e.g. site')
+    s = add('export', cmd_export, 'write the static website data (pip install -e ".[search]")')
+    s.add_argument('dir', help='directory to write data.json and model/ into, e.g. site')
+    s.add_argument('--previous', help='the last published data.json, to show how each repo moved since then')
     add('serve', cmd_serve, 'run the MCP server on stdio')
     s = add('ui', cmd_ui, 'open the Streamlit UI (pip install -e ".[ui]")')
     s.add_argument('--port', type=int, default=8501)

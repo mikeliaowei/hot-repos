@@ -7,3 +7,7 @@ site/data.json
 site/data.json.tmp
 site/model/
 .wrangler/
+
+# Impeccable design tool: keep only the durable surface briefs
+.impeccable/*
+!.impeccable/surfaces/

@@ -108,6 +108,33 @@ class ExportTest(unittest.TestCase):
             scales = np.frombuffer(f.read(), dtype='<f4')
         np.testing.assert_allclose(q * scales[:, None], FakeModel().embedding, atol=0.05)
 
+    def test_previous_export_gives_each_trending_row_its_previous_rank(self):
+        first = self.run_export()
+        names = [first['repos'][e['i']]['name'] for e in first['trending']['7d']]
+        # Pretend last hour's board had the order reversed and lacked the top repo.
+        previous = {'generated_at': '2026-12-18T00:15:00+00:00', 'repos': [{'name': n} for n in names],
+                    'trending': {'7d': [{'i': i} for i in reversed(range(1, len(names)))], '1d': []}}
+        path = os.path.join(os.path.dirname(self.out), 'previous.json')
+        with open(path, 'w') as f:
+            json.dump(previous, f)
+        export.export(self.conn, self.out, model=FakeModel(), previous=path)
+        with open(os.path.join(self.out, 'data.json')) as f:
+            data = json.load(f)
+        self.assertEqual(data['previous_at'], '2026-12-18T00:15:00+00:00')
+        ranks = {data['repos'][e['i']]['name']: e['prev_rank'] for e in data['trending']['7d']}
+        expected = {n: len(names) - k for k, n in enumerate(names)}
+        expected[names[0]] = None  # not on last hour's board: new entry
+        self.assertEqual(ranks, expected)
+        self.assertTrue(all(e['prev_rank'] is None for e in data['trending']['1d']))
+
+    def test_missing_or_broken_previous_export_is_ignored(self):
+        for previous in (None, os.path.join(os.path.dirname(self.out), 'nope.json')):
+            export.export(self.conn, self.out, model=FakeModel(), previous=previous)
+            with open(os.path.join(self.out, 'data.json')) as f:
+                data = json.load(f)
+            self.assertIsNone(data['previous_at'])
+            self.assertNotIn('prev_rank', data['trending']['7d'][0])
+
     def test_empty_database_exports_empty_lists(self):
         conn = db.connect(':memory:')
         export.export(conn, self.out, model=FakeModel())
@@ -121,7 +148,7 @@ class ExportTest(unittest.TestCase):
         db.upsert_repo(conn, repo('a/x', 10))
         conn.commit()
         with mock.patch.object(export, 'load_model', return_value=FakeModel()):
-            cli.main(['--db', path, 'export', self.out])
+            cli.main(['--db', path, 'export', self.out, '--previous', os.path.join(self.out, 'missing.json')])
         os.environ.pop('HOTREPOS_DB', None)
         self.assertTrue(os.path.isfile(os.path.join(self.out, 'data.json')))
         self.assertTrue(os.path.isfile(os.path.join(self.out, 'model', 'embeddings.i8')))
