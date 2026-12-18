@@ -186,6 +186,8 @@ requests. The GitHub token stays a repository secret; the site only serves files
 - GitHub pauses scheduled workflows in a repo with no commits for 60 days. If the site stops updating, open
   **Actions > Update site** and choose **Enable workflow**.
 - Preview locally: `hotrepos export site && python3 -m http.server -d site 8000`, then open http://localhost:8000.
+- The link-preview image `site/og.png` is rendered from `tools/og-card.html`; after editing it, run
+  `python3 tools/render_og.py` (needs Google Chrome).
 
 **Your own server instead.** `hotrepos ui --host 0.0.0.0` serves the Streamlit UI to the network.
 `docker-compose.yml` runs it with an hourly updater and a Cloudflare Tunnel (`cp .env.example .env`, fill in the
