@@ -27,7 +27,7 @@ Dark only (`color-scheme: dark`): the board is a lit sign in a dark hall, and de
 ## Components
 
 - **Board**: a semantic `<table>` with sticky column heads. Columns are # | Repository (owner dimmed, name bold, one-line description) | Language | Gained (+ `EST`/`SNAP` tag) | Total | Status. Rows are hairline-ruled, with no cards and no shadows.
-- **Status chip**: `Steady` (quiet), `Up n` / `Down n` with a drawn triangle, and lit yellow `New` or `Up n≥3`. On Breakouts it shows the age; on Search, the match score.
+- **Status chip**: `Steady` (quiet), `Up n` / `Down n` with a drawn triangle, and lit yellow `New`, or `Up n` when n is at least 3 places and 20% of the old position. On Breakouts it shows the age; on Search, the match score.
 - **Pass** (the opened row): a full description, then a 3×2 grid of labelled cells divided by dashed hairlines (Gained, Previous window, Speed-up, Total stars, Created, Language), the Open on GitHub outline button, the score breakdown, a 14-day bar chart with the peak bar lit white, and topic buttons that filter Trending.
 - **Controls**: a segmented 24 hours / 7 days toggle (the pressed segment is inverted), selects and inputs on slate with a yellow focus border, and the native checkbox with `accent-color`.
 - **States**: loading (a yellow scan bar), empty and error messages in large signage type with one line of help, and a warning panel with a yellow icon block.

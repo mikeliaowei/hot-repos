@@ -3,7 +3,8 @@ import { Model, decodeBase64, similarities } from './search.js';
 
 const PAGE = 50;
 const WINDOW_NAMES = { '1d': 'Last 24 hours', '7d': 'Last 7 days' };
-const ALERT_MOVE = 3;  // rank jumps of this many places or more are lit
+// A rank jump is lit when it covers at least 20% of the old position and 3 places: 9 -> 6 counts, 300 -> 297 doesn't.
+const litMove = (from, by) => by >= Math.max(3, Math.ceil(from * 0.2));
 const $ = (id) => document.getElementById(id);
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -118,7 +119,7 @@ function statusChip(repo, entry, similarity, n) {
   }
   const m = movement(entry);
   if (!m) return el('span', { className: 'chip quiet', textContent: '—', title: 'No earlier board to compare with yet' });
-  const lit = m.kind === 'new' || (m.kind === 'up' && m.delta >= ALERT_MOVE);
+  const lit = m.kind === 'new' || (m.kind === 'up' && litMove(entry.prev_rank, m.delta));
   const chip = el('span', { className: `chip ${lit ? 'alert' : m.kind}`, title: m.title });
   if (m.kind === 'up' || m.kind === 'down') chip.append(arrow(m.kind === 'up'));
   chip.append(m.text);
