@@ -84,7 +84,7 @@ button, input, select { font: inherit; color: inherit; }
 .mark { display: flex; align-items: center; gap: 10px; text-decoration: none; }
 .mark svg { width: 20px; height: 16px; color: var(--text); }
 .mark .lit { fill: var(--alert); }
-.mark span { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+.mark span { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; }
 .tabs { display: flex; gap: 2px; }
 .tabs button { background: none; border: 0; cursor: pointer; font-size: 14px; font-weight: 500; color: var(--muted); padding: 6px 10px; border-radius: 6px; }
 .tabs button:hover { color: var(--text); background: var(--hover); }
@@ -149,7 +149,8 @@ main { max-width: 1280px; margin: 0 auto; padding: 0 var(--gutter); }
 .board .st { width: 120px; text-align: right; }
 
 .r { cursor: pointer; }
-.r:hover td { background: var(--hover); }
+.r:hover td, .r:has(.repo button:focus-visible) td { background: var(--hover); }
+.r .repo button:focus-visible { outline-offset: 3px; border-radius: 6px; }
 .r.open td { background: var(--raised); border-bottom-color: transparent; }
 .r.open .desc { display: none; }
 .r td.rk { font-size: 13px; color: var(--faint); }

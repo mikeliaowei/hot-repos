@@ -242,8 +242,9 @@ function showMessage(title, text, loading = false) {
   $('rows').replaceChildren();
   $('board').hidden = true;
   $('more').hidden = true;
-  $('message').replaceChildren(el('strong', { textContent: title }), el('p', { textContent: text }),
-    loading ? el('span', { className: 'loading', role: 'progressbar', ariaLabel: 'Loading' }) : null);
+  const parts = [el('strong', { textContent: title }), el('p', { textContent: text })];
+  if (loading) parts.push(el('span', { className: 'loading', role: 'progressbar', ariaLabel: 'Loading' }));
+  $('message').replaceChildren(...parts);
   $('message').hidden = false;
 }
 
