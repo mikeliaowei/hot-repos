@@ -212,7 +212,7 @@ def parser():
     s.add_argument('--window', choices=list(score.WINDOWS), default='7d', help='window for the star numbers')
     s.add_argument('--include-lists', action='store_true', help='keep awesome-lists, tutorials, forks, archived')
     list_args(s)
-    list_args(add('breakouts', cmd_breakouts, 'young repos that are speeding up'))
+    list_args(add('breakouts', cmd_breakouts, 'repos 2 to 8 weeks old that sped up most this week'))
     add('status', cmd_status, 'what data is stored')
     s = add('schedule', cmd_schedule, 'run update automatically in the background (macOS launchd)')
     s.add_argument('action', choices=['on', 'off', 'status'])

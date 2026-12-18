@@ -98,7 +98,7 @@ On Linux, run `update` from cron. Cron doesn't read `~/.zshrc` either, so load i
 
 ```bash
 hotrepos top [--window 1d|7d] [--language Rust] [--topic agents] [--limit 20] [--include-lists] [--measured-only] [--json]
-hotrepos breakouts [--limit 10] [--json]   # repos under 60 days old that are speeding up
+hotrepos breakouts [--limit 10] [--json]   # repos 2 to 8 weeks old that sped up most since last week
 hotrepos search "what it does" [--window 1d|7d] [--limit 20] [--include-lists] [--json]   # find repos by meaning
 hotrepos update | collect | discover | measure
 hotrepos schedule on|off|status [--every 1]  # run update in the background (macOS)

@@ -477,12 +477,17 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual([r['name'] for r in score.trending(self.conn, language='python', now=NOW)], ['b/py'])
         self.assertEqual([r['name'] for r in score.trending(self.conn, topic='Agents', now=NOW)], ['a/rs'])
 
-    def test_breakouts_only_young_repos(self):
-        db.upsert_repo(self.conn, repo('new/a', 300, created_days_ago=5))
+    def test_breakouts_are_repos_two_to_eight_weeks_old_ranked_by_speed_up(self):
+        # Repos born in the last two weeks lead Trending already and have no full week before to compare with.
+        db.upsert_repo(self.conn, repo('young/fast', 300, created_days_ago=30))
+        db.upsert_repo(self.conn, repo('young/big', 900, created_days_ago=20))
+        db.upsert_repo(self.conn, repo('newborn/c', 300, created_days_ago=5))
         db.upsert_repo(self.conn, repo('old/b', 300, created_days_ago=300))
-        for n in ('new/a', 'old/b'):
+        add_measured(self.conn, 'young/fast', [1] * 7 + [40] * 7)
+        add_measured(self.conn, 'young/big', [20] * 7 + [100] * 7)
+        for n in ('newborn/c', 'old/b'):
             add_measured(self.conn, n, [1] * 7 + [40] * 7)
-        self.assertEqual([r['name'] for r in score.breakouts(self.conn, now=NOW)], ['new/a'])
+        self.assertEqual([r['name'] for r in score.breakouts(self.conn, now=NOW)], ['young/fast', 'young/big'])
 
 
 class MCPTest(unittest.TestCase):
@@ -511,7 +516,7 @@ class MCPTest(unittest.TestCase):
 
     def test_breakouts_tool(self):
         now = db.now_utc()
-        db.upsert_repo(self.conn, repo('new/rocket', 900, created_days_ago=5, now=now))
+        db.upsert_repo(self.conn, repo('new/rocket', 900, created_days_ago=20, now=now))
         add_measured(self.conn, 'new/rocket', [1] * 7 + [100] * 7, now=now)
         from hotrepos.mcp_server import breakouts as breakouts_tool
         res = breakouts_tool(limit=1)

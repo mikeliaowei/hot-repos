@@ -21,7 +21,7 @@ Rankings come from measured star velocity (GH Archive star events plus exact sta
 ## Operating Context
 
 - Public static site at hotrepos.deepairesearch.dev, rebuilt hourly by GitHub Actions and served by Cloudflare Workers static assets. No server; everything runs client-side from `data.json` and a ~7 MB search model loaded on first search.
-- Views: Trending (24 hours / 7 days, language filter, topic tag filter, include lists & forks), Breakouts (repos under 60 days old, fastest-rising), Search (by meaning). Expandable rows show a 14-day per-day star chart, facts, topics and a GitHub link. URL query params hold view state.
+- Views: Trending (24 hours / 7 days, language filter, topic tag filter, include lists & forks), Breakouts (repos 2 to 8 weeks old, ranked by how much they sped up since last week), Search (by meaning). Expandable rows show a 14-day per-day star chart, facts, topics and a GitHub link. URL query params hold view state.
 - Companion CLI, MCP server and local Streamlit UI exist in the same repo; this site is the public face.
 
 ## Capabilities and Constraints

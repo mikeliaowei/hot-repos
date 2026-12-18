@@ -27,7 +27,7 @@ def trending(window: str = '7d', language: str | None = None, topic: str | None 
 
 @server.tool()
 def breakouts(limit: int = 10) -> list[dict]:
-    """Repos under 60 days old whose stars are speeding up the most this week."""
+    """Repos 2 to 8 weeks old whose stars sped up the most this week compared with last week."""
     return score.breakouts(db.connect(), limit)
 
 

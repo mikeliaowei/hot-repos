@@ -195,12 +195,14 @@ def trending(conn, window='7d', language=None, topic=None, limit=20, include_lis
     return out
 
 
-def breakouts(conn, limit=10, max_age_days=60, now=None):
-    """Young repos whose stars are speeding up the most this week."""
+def breakouts(conn, limit=10, min_age_days=14, max_age_days=60, now=None):
+    """Repos two to eight weeks old whose stars sped up the most this week compared with last week. Repos born in
+    the last two weeks are left out: they lead Trending already, and have no full week before to compare with."""
     now = now or db.now_utc()
     young = [r for r in trending(conn, '7d', limit=10_000, now=now)
-             if r['created_at'] and novelty(r['created_at'], now) > 0
-             and (now - datetime.fromisoformat(r['created_at'].replace('Z', '+00:00'))).days <= max_age_days]
+             if r['created_at'] and r['stars_prev_window'] is not None
+             and min_age_days <= (now - datetime.fromisoformat(r['created_at'].replace('Z', '+00:00'))).days
+             <= max_age_days]
     young.sort(key=lambda r: (r['acceleration'], r['stars_gained']), reverse=True)
     return young[:limit]
 

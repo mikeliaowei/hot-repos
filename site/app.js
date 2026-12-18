@@ -85,9 +85,10 @@ function windowNote(window) {
 
 const hidden = (repo) => !state.lists && repo.flags.some((f) => ['list', 'archived', 'fork'].includes(f));
 
-function trendingEntries() {
+// The rows of a ranked list that pass the language, topic and lists filters.
+function filtered(entries) {
   const topic = state.topic.toLowerCase();
-  return data.trending[state.window].filter(({ i }) => {
+  return entries.filter(({ i }) => {
     const repo = data.repos[i];
     return !hidden(repo)
       && (!state.language || repo.language === state.language)
@@ -98,33 +99,55 @@ function trendingEntries() {
 // Board position of each repo in a window (1-based), before any filter.
 const boardRank = { '1d': new Map(), '7d': new Map() };
 
-// The status flap: how a repo moved since the last hourly board.
+// How a repo moved since the last hourly board.
 function movement(entry) {
   if (!data.previous_at || !entry || !('prev_rank' in entry)) return null;
   const now = boardRank[state.window].get(entry.i);
   if (entry.prev_rank === null) return { kind: 'new', text: 'New', title: 'Not on the board an hour ago' };
   const delta = entry.prev_rank - now;
   const title = `Board position ${now}, was ${entry.prev_rank}`;
-  if (delta === 0) return { kind: 'quiet', text: 'Steady', title };
-  return { kind: delta > 0 ? 'up' : 'down', delta: Math.abs(delta), text: `${delta > 0 ? 'Up' : 'Down'} ${Math.abs(delta)}`, title };
+  if (delta === 0) return { kind: 'quiet', title };
+  return { kind: delta > 0 ? 'up' : 'down', delta: Math.abs(delta), title };
 }
 
-function statusChip(repo, entry, similarity, n) {
-  if (state.tab === 'search') {
-    return el('span', { className: 'chip quiet', textContent: similarity.toFixed(2), title: 'How close the description is to your search, 0 to 1' });
-  }
-  if (state.tab === 'breakouts') {
-    const days = repo.created_at ? Math.max(0, Math.floor((Date.now() - new Date(repo.created_at)) / 86400000)) : null;
-    return el('span', { className: 'chip quiet', textContent: days === null ? '—' : days === 1 ? '1 day old' : `${days} days old` });
-  }
-  const m = movement(entry);
-  if (!m) return el('span', { className: 'chip quiet', textContent: '—', title: 'No earlier board to compare with yet' });
+// The rank cell: the position, and under it how far the repo moved since the last update (nothing when it held).
+function rankCell(rank, entry, n) {
+  const td = el('td', { className: 'rk' }, el('span', { className: 'pos', textContent: String(rank) }));
+  const m = state.tab === 'trending' ? movement(entry) : null;
+  if (!m || m.kind === 'quiet') return td;
   const lit = m.kind === 'new' || (m.kind === 'up' && litMove(entry.prev_rank, m.delta));
-  const chip = el('span', { className: `chip ${lit ? 'alert' : m.kind}`, title: m.title });
-  if (m.kind === 'up' || m.kind === 'down') chip.append(arrow(m.kind === 'up'));
-  chip.append(m.text);
-  chip.style.setProperty('--n', n);
-  return chip;
+  const mark = el('span', { className: `move ${m.kind}${lit ? ' lit' : ''}`, title: m.title });
+  if (m.kind === 'new') mark.append('New');
+  else mark.append(el('span', { className: 'sr', textContent: m.kind === 'up' ? 'up ' : 'down ' }), arrow(m.kind === 'up'), String(m.delta));
+  if (lit && m.kind !== 'new') mark.append(el('span', { className: 'sr', textContent: ', a big jump' }));
+  mark.style.setProperty('--n', n);
+  td.append(mark);
+  return td;
+}
+
+const ageDays = (repo) => (repo.created_at ? Math.max(0, Math.floor((Date.now() - new Date(repo.created_at)) / 86400000)) : null);
+const ageText = (days) => (days === 0 ? 'Created today' : days === 1 ? '1 day old' : `${days} days old`);
+const ratio = (x) => (x >= 10 ? fmt(Math.round(x)) : String(Math.round(x * 10) / 10));
+
+// One plain reason under each gain: why the repo sits where it does.
+function reason(repo, entry, similarity) {
+  if (state.tab === 'search') {
+    const label = similarity >= 0.45 ? 'Strong match' : similarity >= 0.3 ? 'Good match' : 'Loose match';
+    return { text: label, title: `How close the description is to your search: ${similarity.toFixed(2)} on a 0 to 1 scale` };
+  }
+  if (!entry) return null;
+  const window = state.tab === 'breakouts' ? '7d' : state.window;
+  const before = window === '1d' ? 'yesterday' : 'last week';
+  const age = ageDays(repo);
+  const title = age === null ? undefined : ageText(age);
+  if (age !== null && age < (window === '1d' ? 1 : 7) && state.tab === 'trending') return { text: ageText(age) };
+  const prev = entry.stars_prev_window;
+  if (prev === null) return age !== null && age < 30 ? { text: ageText(age) } : null;
+  if (prev === 0) return { text: `From 0 ${before}`, title };
+  const x = entry.stars_gained / prev;
+  if (x >= 1.5) return { text: `×${ratio(x)} vs ${before}`, title };
+  if (x <= 0.67) return { text: `Slowing down`, title: `${fmt(prev)} ${before}` };
+  return { text: `Steady pace`, title: `${fmt(prev)} ${before}` };
 }
 
 function chart(days) {
@@ -177,10 +200,7 @@ function pass(repo, entry, id) {
   ext.append(svgEl('path', { d: 'M4.5 1.5h6v6M10.5 1.5 4 8M8.5 7.5v3h-7v-7h3', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.4' }));
   github.append(ext);
   const actions = el('div', { className: 'actions' }, github);
-  if (entry?.score_parts) {
-    const parts = Object.entries(entry.score_parts).map(([k, v]) => `${k.replace('_adj', '')} ${v}`).join(' + ');
-    actions.append(el('span', { className: 'score', textContent: `Score ${parts} = ${entry.hot_score}` }));
-  }
+  if (state.tab === 'trending' && entry?.score_parts) actions.append(el('span', { className: 'score', textContent: heatSentence(entry) }));
 
   const main = el('div', {}, repo.description ? el('p', { className: 'full-desc', textContent: repo.description }) : null,
     el('dl', {}, ...facts), actions);
@@ -198,11 +218,25 @@ function pass(repo, entry, id) {
       return b;
     })));
   }
-  const tr = el('tr', { className: 'pass-row', id }, el('td', { colSpan: 6 }, el('div', { className: 'pass' }, main, aside)));
+  const tr = el('tr', { className: 'pass-row', id }, el('td', { colSpan: 5 }, el('div', { className: 'pass' }, main, aside)));
   return tr;
 }
 
+const PART_NAMES = { size_adj: 'stars gained', accel: 'speed-up', novelty: 'newness' };
+
+// The hot score in words: what share of its heat each part gives.
+function heatSentence(entry) {
+  const parts = Object.entries(entry.score_parts).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const total = parts.reduce((sum, [, v]) => sum + v, 0);
+  const named = parts.map(([k, v]) => `${PART_NAMES[k]} (${Math.round((v / total) * 100)}%)`);
+  const list = named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named.at(-1)}` : named[0];
+  let text = list ? `Its heat comes from ${list}.` : '';
+  if (entry.score_parts.accel < 0) text += ' Fewer stars than the window before pull it down.';
+  return text;
+}
+
 let rowId = 0;
+let usual = null; // the source most rows shown share: said once in the status line, so only the others get a tag
 function row(rank, repo, entry, similarity, n) {
   const id = `pass-${++rowId}`;
   const [owner, name] = repo.name.split('/');
@@ -215,16 +249,18 @@ function row(rank, repo, entry, similarity, n) {
   const gained = el('td', { className: 'num' });
   if (entry) {
     gained.append(el('span', { className: 'gain', textContent: `+${fmt(entry.stars_gained)}` }));
-    if (entry.source !== 'measured') gained.append(el('span', { className: 'tag', textContent: entry.source === 'estimated' ? 'est' : 'snap', title: entry.source === 'estimated' ? 'Estimated from the GH Archive sample' : 'From star-count snapshots' }));
-  } else gained.textContent = '—';
+    const tag = SOURCES[entry.source];
+    if (tag && entry.source !== usual) gained.append(el('span', { className: 'tag', textContent: tag.tag, title: tag.title }));
+  } else gained.append(el('span', { className: 'none', textContent: 'Not trending', title: 'No star gain recorded in this window' }));
+  const why = reason(repo, entry, similarity);
+  if (why) gained.append(el('span', { className: 'why', textContent: why.text, title: why.title || '' }));
 
   const tr = el('tr', { className: 'r' },
-    el('td', { className: 'rk', textContent: String(rank) }),
+    rankCell(rank, entry, n),
     el('td', { className: 'repo' }, toggle),
     el('td', { className: 'lang', textContent: repo.language || '—' }),
     gained,
-    el('td', { className: 'num tot', textContent: repo.total_stars === null ? '—' : compact(repo.total_stars) }),
-    el('td', { className: 'st' }, statusChip(repo, entry, similarity, n)));
+    el('td', { className: 'num tot', textContent: repo.total_stars === null ? '—' : compact(repo.total_stars) }));
 
   const flip = () => {
     const open = toggle.getAttribute('aria-expanded') === 'true';
@@ -248,42 +284,59 @@ function showMessage(title, text, loading = false) {
   $('message').hidden = false;
 }
 
+const SOURCES = {
+  estimated: { tag: 'est', title: 'Estimated from GH Archive’s sample of star events', note: 'Counts are estimated from GH Archive’s sample' },
+  snapshot: { tag: 'snap', title: 'From hourly star-count snapshots', note: 'Counts come from star-count snapshots' },
+  measured: { tag: 'exact', title: 'Counted from GitHub’s stargazer list', note: 'Counts are exact' },
+};
+
 function showRows(items) {
   $('message').hidden = true;
   $('board').hidden = false;
-  $('rows').replaceChildren(...items.slice(0, state.shown).map((args, n) => row(n + 1, ...args, n)));
+  const shown = items.slice(0, state.shown);
+  // A tag on every row says nothing: name the usual source once and tag only the rows that differ.
+  const counts = {};
+  for (const [, entry] of shown) if (entry && SOURCES[entry.source]) counts[entry.source] = (counts[entry.source] || 0) + 1;
+  const ranked = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  usual = ranked.length ? ranked[0][0] : null;
+  $('basis').textContent = usual ? `${SOURCES[usual].note}${ranked.length > 1 ? ' unless tagged' : ''}` : '';
+  $('basis').hidden = !usual;
+  $('rows').replaceChildren(...shown.map((args, n) => row(n + 1, ...args, n)));
   $('more').hidden = items.length <= state.shown;
 }
 
-function setHeads(gained, status, caption) {
+function setHeads(gained, caption) {
   $('gained-head').textContent = gained;
-  $('status-head').textContent = status;
   $('caption').textContent = caption;
 }
 
-function showNote(window, moves = false) {
+// The status line: which hours the list counts, what it is ranked by, and (on Trending) what the arrows mean.
+function showNote(window, rankedBy, moves = false) {
   const [note, warning] = windowNote(window);
   $('note').textContent = note;
+  $('ranked').textContent = rankedBy;
+  $('basis').hidden = true;
   $('moves').replaceChildren();
   if (moves && data.previous_at) {
-    $('moves').append('Status: rank changes since the ', el('b', { textContent: utcTime(new Date(data.previous_at)) }), ' update · ',
-      el('span', { className: 'key' }), 'new or big jumps');
+    $('moves').append('Arrows: rank change since the ', el('b', { textContent: utcTime(new Date(data.previous_at)) }), ' update · ',
+      el('span', { className: 'key', ariaHidden: 'true' }), 'yellow: new or a big jump');
   }
   $('warning').querySelector('p').textContent = warning;
   $('warning').hidden = !warning;
 }
 
 async function renderSearch() {
-  setHeads(`Gained ${state.window === '1d' ? '24h' : '7d'}`, 'Match', `Repositories matching “${state.q}”`);
+  setHeads(`Gained ${state.window === '1d' ? '24h' : '7d'}`, `Repositories matching “${state.q}”`);
   if (!state.q) {
-    $('note').textContent = '';
+    $('note').textContent = $('ranked').textContent = '';
+    $('basis').hidden = true;
     $('moves').replaceChildren();
     $('warning').hidden = true;
     showMessage('Type a description and press Enter', 'For example: debloat a smart TV, or a terminal UI for Kubernetes.');
     return;
   }
   const run = ++searchRun;
-  showNote(state.window);
+  showNote(state.window, 'Closest match first');
   if (!modelPromise) {
     showMessage('Loading the search model', 'About 7 MB, downloaded once and then kept by your browser.', true);
     modelPromise = Model.load('model/');
@@ -313,7 +366,7 @@ async function renderSearch() {
 
 const INTROS = {
   trending: ['GitHub repos gaining stars fastest', 'Measured from GH Archive and the GitHub API, updated every hour. Open any row for its 14-day history.'],
-  breakouts: ['Young repos taking off', 'Repos under 60 days old whose stars are speeding up fastest over the last 7 days.'],
+  breakouts: ['Young repos taking off', 'Repos 2 to 8 weeks old whose stars sped up the most this week. Newer repos are on Trending.'],
   search: ['Search repos by what they do', 'Describe a tool in your own words. Search covers every tracked repo, not only the trending ones.'],
 };
 
@@ -327,7 +380,7 @@ function render() {
   }
   for (const b of document.querySelectorAll('.seg button')) b.setAttribute('aria-pressed', String(b.dataset.window === state.window));
   $('query').closest('.field').hidden = state.tab !== 'search';
-  $('language').closest('.field').hidden = $('topic').closest('.field').hidden = state.tab !== 'trending';
+  $('language').closest('.field').hidden = $('topic').closest('.field').hidden = state.tab === 'search';
   document.querySelector('.seg').hidden = state.tab === 'breakouts';
   $('query').value = state.q;
   $('language').value = state.language;
@@ -337,18 +390,21 @@ function render() {
   if (!data) return;
 
   if (state.tab === 'search') return renderSearch();
-  if (state.tab === 'breakouts') {
-    setHeads('Gained 7d', 'Age', 'Young repositories speeding up fastest');
-    showNote('7d');
-    const items = data.breakouts.filter(({ i }) => !hidden(data.repos[i])).map((e) => [data.repos[e.i], e, undefined]);
-    return items.length ? showRows(items) : showMessage('Nothing here yet', 'No young repos are speeding up in this data.');
+  const breakouts = state.tab === 'breakouts';
+  const window = breakouts ? '7d' : state.window;
+  if (breakouts) {
+    setHeads('Gained 7d', 'Young repositories that sped up the most');
+    showNote('7d', 'Ranked by speed-up since last week');
+  } else {
+    setHeads(`Gained ${window === '1d' ? '24h' : '7d'}`, 'Repositories gaining stars fastest');
+    showNote(window, 'Ranked by heat: stars gained, speed-up and newness', true);
   }
-  setHeads(`Gained ${state.window === '1d' ? '24h' : '7d'}`, 'Status', 'Repositories gaining stars fastest');
-  showNote(state.window, true);
-  const items = trendingEntries().map((e) => [data.repos[e.i], e, undefined]);
+  const items = filtered(breakouts ? data.breakouts : data.trending[window]).map((e) => [data.repos[e.i], e, undefined]);
   if (items.length) return showRows(items);
-  if (state.topic) return showMessage('No matches', `No trending repo has the topic tag “${state.topic}”. Tags are exact, like agents. To find repos by what they do, use Search.`);
-  return showMessage('Nothing here', state.language ? `No ${state.language} repos in this window.` : 'No data yet.');
+  const list = breakouts ? 'breakout' : 'trending';
+  if (state.topic) return showMessage('No matches', `No ${list} repo has the topic tag “${state.topic}”. Tags are exact, like agents. To find repos by what they do, use Search.`);
+  if (state.language) return showMessage('Nothing here', `No ${state.language} repos in this list right now.`);
+  return showMessage('Nothing here yet', breakouts ? 'No repos 2 to 8 weeks old sped up this week.' : 'No data yet.');
 }
 
 function update(changes) {
@@ -407,7 +463,7 @@ async function main() {
     return;
   }
   for (const w of Object.keys(boardRank)) data.trending[w].forEach((e, n) => boardRank[w].set(e.i, n + 1));
-  const languages = [...new Set(data.trending['7d'].concat(data.trending['1d']).map(({ i }) => data.repos[i].language).filter(Boolean))].sort();
+  const languages = [...new Set(data.trending['7d'].concat(data.trending['1d'], data.breakouts).map(({ i }) => data.repos[i].language).filter(Boolean))].sort();
   $('language').append(...languages.map((l) => el('option', { value: l, textContent: l })));
   const updated = new Date(data.generated_at);
   $('clock').replaceChildren('Updated ', el('b', { textContent: ago(updated) }), ` · ${fmt(data.status.repos_known)} repos · ${fmt(data.status.repos_measured)} exact`);

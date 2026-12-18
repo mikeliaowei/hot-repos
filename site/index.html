@@ -69,6 +69,8 @@
 
     <div class="status-line">
       <p id="note"></p>
+      <p id="ranked"></p>
+      <p id="basis" hidden></p>
       <p id="moves"></p>
     </div>
     <div id="warning" class="warning" role="status" hidden>
@@ -81,12 +83,11 @@
         <caption class="sr" id="caption">Repositories gaining stars fastest</caption>
         <thead>
           <tr>
-            <th scope="col" class="rk">#</th>
+            <th scope="col" class="rk" id="rank-head">#</th>
             <th scope="col" class="repo">Repository</th>
             <th scope="col" class="lang">Language</th>
             <th scope="col" class="num" id="gained-head">Gained</th>
             <th scope="col" class="num tot">Total</th>
-            <th scope="col" class="st" id="status-head">Status</th>
           </tr>
         </thead>
         <tbody id="rows"></tbody>
@@ -97,8 +98,8 @@
   </main>
 
   <footer class="foot">
-    <p><span class="tag">est</span> Estimated: scaled from GH Archive's sample of star events. Unmarked numbers are exact, counted from GitHub's stargazer list.</p>
-    <p>Ranked by stars gained, how fast that is speeding up, and how young the repo is. Updated every hour. <a href="https://github.com/mikeliaowei/hot-repos">Source on GitHub</a></p>
+    <p><span class="tag">est</span> Estimated: scaled from GH Archive's sample of star events. <span class="tag">snap</span> From hourly star-count snapshots. <span class="tag">exact</span> Counted from GitHub's stargazer list. Above the board, the status line names the source of untagged numbers.</p>
+    <p>Trending is ranked by heat: stars gained, how much faster than the window before, and how new the repo is. Updated every hour. <a href="https://github.com/mikeliaowei/hot-repos">Source on GitHub</a></p>
   </footer>
   <script type="module" src="app.js"></script>
 </body>
