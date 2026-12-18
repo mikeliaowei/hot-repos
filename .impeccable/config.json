@@ -1,0 +1,23 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "geist",
+        "createdAt": "2026-12-18T02:03:16.063Z",
+        "reason": "agent decision: user chose the 'polished product UI, think Linear/Vercel dashboards' direction on 2026-12-17; Geist is Vercel's product UI face on an Operate surface"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "tools/og-card.html"
+        ],
+        "createdAt": "2026-12-18T02:03:16.082Z",
+        "reason": "agent decision: false positive; 58px rows with centered text, detector reads the row's hairline divider as a container edge"
+      }
+    ]
+  }
+}

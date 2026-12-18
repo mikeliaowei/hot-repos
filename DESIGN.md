@@ -1,41 +1,42 @@
 # Design: Hot Repos public site
 
-World: **Gate Board**. The ranking reads like an airport departure board: fixed columns, tabular figures, and one alert colour that only marks change. Source of truth for the code is `site/app.css` and `site/app.js`; product truth is in PRODUCT.md.
+World: **Gate Board, quiet**. The ranking keeps a departure board's logic (fixed columns, tabular figures, one alert colour that only marks change) in the voice of a polished product UI: one sans, sentence case, light and dark themes. Source of truth for the code is `site/app.css` and `site/app.js`; product truth is in PRODUCT.md.
 
 ## Colour (Restrained: neutrals plus one alert)
 
-| Token | Value | Job |
-|---|---|---|
-| `--ink` | `#0b0d10` | page ground |
-| `--slate` | `#161a1f` | top bar, open row, inputs |
-| `--slate-2` | `#1f252c` | hover, current tab |
-| `--rule` | `#2a3038` | every hairline |
-| `--steel` | `#6b7178` | non-text marks only |
-| `--dim` | `#9aa1aa` | secondary text (about 7:1 on ink) |
-| `--text` | `#e6e8eb` | primary text |
-| `--alert` | `#ffd400` | change only: lit status chips (new entry, up 3+ places), warnings, focus ring, selection |
+Dark by default, and light when the system asks for it; the header toggle overrides either way and is remembered in `localStorage`. Tokens (dark / light):
 
-Dark only (`color-scheme: dark`): the board is a lit sign in a dark hall, and developers read it at their desks, often late. Yellow never decorates; if nothing moved, no yellow shows.
+| Token | Dark | Light | Job |
+|---|---|---|---|
+| `--page` | `#0b0d10` | `#ffffff` | page ground, header |
+| `--raised` | `#12161b` | `#f7f8fa` | open row, warning |
+| `--hover` | `#161b21` | `#f5f6f8` | hover, current tab, pressed segment |
+| `--rule` / `--rule-strong` | `#23292f` / `#343b44` | `#e6e8ec` / `#d3d7dd` | hairlines, control borders |
+| `--muted` | `#8f97a1` | `#5d6570` | secondary text |
+| `--faint` | `#6f7781` | `#6b737d` | ranks, placeholders, quiet status |
+| `--text` | `#e8eaed` | `#111418` | primary text |
+| `--alert` | `#ffd400` | `#ffd400` | change only: lit status chips (new entry, big jump), the legend key, the logo's lit cell, selection |
+| `--alert-text` | `#ffd400` | `#7a5f00` | yellow used as text or an icon (warnings) |
+
+Yellow never decorates: if nothing moved, no yellow shows. Focus rings use the text colour in light mode and yellow in dark mode.
 
 ## Type
 
-- **Signage**: Barlow Semi Condensed 500/600/700, self-hosted in `site/fonts/`. Used for the wordmark, repo names, ranks, every figure, and the detail values.
-- **Labels and data**: JetBrains Mono, uppercase, letter-spacing 0.08em. Used for column heads, tabs, status chips, tags, the clock and the status line.
-- **Prose**: the system sans, for descriptions and help text.
-- All numbers use `font-variant-numeric: tabular-nums`.
+One family: **Geist** (variable, 400 to 700), self-hosted in `site/fonts/`. Everything is sentence case, with no tracked uppercase labels. All numbers use `font-variant-numeric: tabular-nums`. The scale is compact and fixed: page title 24 px/600; repo names 14.5 px/600 with the owner at 400 muted; body and cells 13.5 to 14 px; column heads and meta 12.5 to 13 px/500 muted.
 
 ## Components
 
-- **Board**: a semantic `<table>` with sticky column heads. Columns are # | Repository (owner dimmed, name bold, one-line description) | Language | Gained (+ `EST`/`SNAP` tag) | Total | Status. Rows are hairline-ruled, with no cards and no shadows.
-- **Status chip**: `Steady` (quiet), `Up n` / `Down n` with a drawn triangle, and lit yellow `New`, or `Up n` when n is at least 3 places and 20% of the old position. On Breakouts it shows the age; on Search, the match score.
-- **Pass** (the opened row): a full description, then a 3×2 grid of labelled cells divided by dashed hairlines (Gained, Previous window, Speed-up, Total stars, Created, Language), the Open on GitHub outline button, the score breakdown, a 14-day bar chart with the peak bar lit white, and topic buttons that filter Trending.
-- **Controls**: a segmented 24 hours / 7 days toggle (the pressed segment is inverted), selects and inputs on slate with a yellow focus border, and the native checkbox with `accent-color`.
-- **States**: loading (a yellow scan bar), empty and error messages in large signage type with one line of help, and a warning panel with a yellow icon block.
+- **Intro**: a page title and one line of explanation per tab (Trending, Breakouts, Search).
+- **Board**: a semantic `<table>` with sticky column heads. Columns are # | Repository (owner muted, name bold, one-line description) | Language | Gained (+ `est`/`snap` tag) | Total | Status. Rows are hairline-ruled, with no cards and no shadows.
+- **Status chip**: `Steady` (quiet), `Up n` / `Down n` with a drawn triangle, and lit yellow `New`, or `Up n` when n is at least 3 places and 20% of the old position. On Breakouts it shows the age; on Search, the match score (0 to 1).
+- **Detail** (the opened row): a full description, then a 3×2 grid of labelled cells divided by hairlines (Gained, Previous window, Speed-up, Total stars, Created, Language), the Open on GitHub outline button, the score breakdown, a 14-day bar chart with the peak bar lit white, and pill-shaped topic buttons that filter Trending.
+- **Controls**: a segmented 24 hours / 7 days toggle (the pressed segment is raised), 34 px selects and inputs with 8 px radius, the native checkbox, and a theme toggle in the header.
+- **States**: loading (a thin scan bar), empty and error messages as a short title plus one line of help, and a warning panel with a yellow icon.
 
 ## Motion
 
-One moment only: on the first load, the lit status chips flip over once, like board flaps, staggered 35 ms per row. Under reduced motion nothing animates.
+One moment only: on the first load, the lit status chips fade up 3 px, staggered 25 ms per row. Under reduced motion nothing animates.
 
 ## Layout
 
-The content is at most 1320 px wide, with gutters of `clamp(16px, 4vw, 48px)`. Below 760 px of container width, rows become two-line entries (rank | name + description | gained, then language | status) and the Total column is dropped. The pass becomes a 2-column grid with the chart below it.
+The content is at most 1280 px wide, with gutters of `clamp(16px, 4vw, 40px)`. Below 760 px of container width, rows become two-line entries (rank | name + description | gained, then language | status) and the Total column is dropped. The detail becomes a 2-column grid with the chart below it.

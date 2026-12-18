@@ -11,3 +11,4 @@ site/model/
 # Impeccable design tool: keep only the durable surface briefs
 .impeccable/*
 !.impeccable/surfaces/
+!.impeccable/config.json

@@ -111,7 +111,7 @@ function movement(entry) {
 
 function statusChip(repo, entry, similarity, n) {
   if (state.tab === 'search') {
-    return el('span', { className: 'chip quiet', textContent: `Match ${similarity.toFixed(2)}`, title: 'How close the description is to your search, 0 to 1' });
+    return el('span', { className: 'chip quiet', textContent: similarity.toFixed(2), title: 'How close the description is to your search, 0 to 1' });
   }
   if (state.tab === 'breakouts') {
     const days = repo.created_at ? Math.max(0, Math.floor((Date.now() - new Date(repo.created_at)) / 86400000)) : null;
@@ -149,7 +149,7 @@ function chart(days) {
   });
   for (const [n, anchor] of [[0, 'start'], [7, 'middle'], [13, 'end']]) {
     const t = svgEl('text', { x: n === 0 ? 4 : n === 13 ? W - 4 : n * slot + slot / 2, y: H - 4, 'text-anchor': anchor });
-    t.textContent = shortDate(new Date(`${keys[n]}T00:00:00Z`)).toUpperCase();
+    t.textContent = shortDate(new Date(`${keys[n]}T00:00:00Z`));
     svg.append(t);
   }
   return svg;
@@ -265,7 +265,8 @@ function showNote(window, moves = false) {
   $('note').textContent = note;
   $('moves').replaceChildren();
   if (moves && data.previous_at) {
-    $('moves').append('Status: moves since the ', el('b', { textContent: utcTime(new Date(data.previous_at)) }), ' board');
+    $('moves').append('Status: rank changes since the ', el('b', { textContent: utcTime(new Date(data.previous_at)) }), ' update · ',
+      el('span', { className: 'key' }), 'new or big jumps');
   }
   $('warning').querySelector('p').textContent = warning;
   $('warning').hidden = !warning;
@@ -277,7 +278,7 @@ async function renderSearch() {
     $('note').textContent = '';
     $('moves').replaceChildren();
     $('warning').hidden = true;
-    showMessage('Search by meaning', 'Describe what a repo does in your own words and press Enter. It searches every tracked repo, not only the trending ones.');
+    showMessage('Type a description and press Enter', 'For example: debloat a smart TV, or a terminal UI for Kubernetes.');
     return;
   }
   const run = ++searchRun;
@@ -309,7 +310,16 @@ async function renderSearch() {
   showRows(order.map((i) => [data.repos[i], stats.get(i), sims[i]]));
 }
 
+const INTROS = {
+  trending: ['GitHub repos gaining stars fastest', 'Measured from GH Archive and the GitHub API, updated every hour. Open any row for its 14-day history.'],
+  breakouts: ['Young repos taking off', 'Repos under 60 days old whose stars are speeding up fastest over the last 7 days.'],
+  search: ['Search repos by what they do', 'Describe a tool in your own words. Search covers every tracked repo, not only the trending ones.'],
+};
+
 function render() {
+  const [title, sub] = INTROS[state.tab];
+  document.querySelector('.intro h1').textContent = title;
+  document.querySelector('.intro p').textContent = sub;
   for (const b of document.querySelectorAll('.tabs button')) {
     if (b.dataset.tab === state.tab) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
@@ -329,7 +339,6 @@ function render() {
   if (state.tab === 'breakouts') {
     setHeads('Gained 7d', 'Age', 'Young repositories speeding up fastest');
     showNote('7d');
-    $('note').textContent = `Repos under 60 days old, fastest speed-up first · ${$('note').textContent}`;
     const items = data.breakouts.filter(({ i }) => !hidden(data.repos[i])).map((e) => [data.repos[e.i], e, undefined]);
     return items.length ? showRows(items) : showMessage('Nothing here yet', 'No young repos are speeding up in this data.');
   }
@@ -348,7 +357,23 @@ function update(changes) {
   if (changes.tab || changes.topic !== undefined) window.scrollTo({ top: 0 });
 }
 
+function themeNow() {
+  return document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+}
+
+function syncThemeButton() {
+  $('theme').setAttribute('aria-label', `Switch to ${themeNow() === 'light' ? 'dark' : 'light'} theme`);
+}
+
 function bind() {
+  $('theme').addEventListener('click', () => {
+    const next = themeNow() === 'light' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem('theme', next); } catch {}
+    syncThemeButton();
+  });
+  matchMedia('(prefers-color-scheme: light)').addEventListener('change', syncThemeButton);
+  syncThemeButton();
   for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => update({ tab: b.dataset.tab }));
   for (const b of document.querySelectorAll('.seg button')) b.addEventListener('click', () => update({ window: b.dataset.window }));
   $('language').addEventListener('change', (e) => update({ language: e.target.value }));
