@@ -245,9 +245,12 @@ function bind() {
   $('language').addEventListener('change', (e) => update({ language: e.target.value }));
   $('topic').addEventListener('change', (e) => update({ topic: e.target.value.trim() }));
   $('lists').addEventListener('change', (e) => update({ lists: e.target.checked }));
-  $('controls').addEventListener('submit', (e) => {
+  // The form has two text fields and no submit button, so browsers never submit it on Enter.
+  $('controls').addEventListener('submit', (e) => e.preventDefault());
+  $('query').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
     e.preventDefault();
-    update({ q: $('query').value.trim(), topic: $('topic').value.trim() });
+    update({ q: $('query').value.trim() });
   });
   $('more').addEventListener('click', () => {
     state.shown += PAGE;
