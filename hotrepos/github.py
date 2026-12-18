@@ -151,7 +151,14 @@ def measure(conn, client, names, lookback_days=14, max_pages=30, log=print):
             '(exact recent stars need a token).')
     try:
         for name in names:
-            item = client.get(f'/repos/{name}')
+            try:
+                item = client.get(f'/repos/{name}')
+            except (RateLimited, TokenRejected):
+                raise
+            except GitHubError as e:
+                # One blocked or disabled repo (e.g. 451) must not stop the rest of the run.
+                log(f'{e}; skipping it.')
+                continue
             if item is None:
                 continue
             row = repo_row(item)

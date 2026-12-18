@@ -269,6 +269,22 @@ class MeasureTest(unittest.TestCase):
         self.assertEqual(conn.execute('SELECT SUM(stars) FROM measured').fetchone()[0], 5)
         self.assertEqual(conn.execute('SELECT covered_since FROM measure_runs').fetchone()[0], 'all')
 
+    def test_a_repo_github_refuses_is_skipped_and_the_rest_measured(self):
+        conn, api = db.connect(':memory:'), FakeAPI('t')
+        real_get = api.get
+
+        def get(path, accept=None, **params):
+            if path == '/repos/b/blocked':
+                api.paths.append(path)
+                raise github.GitHubError('GitHub API 451 on /repos/b/blocked: Repository access blocked')
+            return real_get(path, accept, **params)
+        api.get = get
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(github.measure(conn, api, ['b/blocked', 'a/x']), 1)
+        self.assertIn('451 on /repos/b/blocked', out.getvalue())
+        self.assertEqual(api.paths, ['/repos/b/blocked', '/repos/a/x', '/repos/a/x/stargazers'])
+        self.assertEqual([r[0] for r in conn.execute('SELECT name FROM snapshots')], ['a/x'])
+
     def test_without_token_saves_only_a_snapshot(self):
         conn, api, out = self.run_measure(None)
         self.assertEqual(api.paths, ['/repos/a/x'])
