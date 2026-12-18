@@ -34,6 +34,8 @@ Rankings come from measured star velocity (GH Archive star events plus exact sta
 ## Brand Commitments
 
 - The name stays **Hot Repos** (confirmed by the user).
+- Voice and feel: calm, professional, Linear/Vercel-like; no hype (confirmed by the user, 2026-12-17). Copy states what the data shows and how it was measured; no superlatives, exclamation marks or growth-hacking language.
+- The user asked for the site to feel "more professional" (2026-12-17) and chose a polished product look over a themed costume: no shouty all-caps labels, and both a light and a dark theme.
 
 ## Evidence on Hand
 
