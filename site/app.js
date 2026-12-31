@@ -8,8 +8,8 @@ const litMove = (from, by) => by >= Math.max(3, Math.ceil(from * 0.2));
 const $ = (id) => document.getElementById(id);
 const SVG = 'http://www.w3.org/2000/svg';
 
-const state = { tab: 'trending', window: '7d', language: '', topic: '', lists: false, q: '', sort: '', shown: PAGE };
-// The board's own ranking is the default; these reorder it by one star number.
+const state = { tab: 'trending', window: '7d', language: '', topic: '', lists: false, q: '', sort: 'total', shown: PAGE };
+// Total stars is the default order; '' is the list's own ranking (heat, or speed-up on Breakouts).
 const SORTS = { gained: 'Sorted by stars gained', total: 'Sorted by total stars' };
 let data;
 let vectors;       // { rows: Int8Array, scales: Float32Array, dim }
@@ -24,7 +24,8 @@ function readUrl() {
   state.topic = p.get('topic') || '';
   state.lists = p.get('lists') === '1';
   state.q = p.get('q') || '';
-  state.sort = SORTS[p.get('sort')] ? p.get('sort') : '';
+  const sort = p.get('sort');
+  state.sort = sort === 'heat' ? '' : SORTS[sort] ? sort : 'total';
 }
 
 function writeUrl() {
@@ -35,7 +36,7 @@ function writeUrl() {
   if (state.topic) p.set('topic', state.topic);
   if (state.lists) p.set('lists', '1');
   if (state.q) p.set('q', state.q);
-  if (state.sort && state.tab !== 'search') p.set('sort', state.sort);
+  if (state.sort !== 'total' && state.tab !== 'search') p.set('sort', state.sort || 'heat');
   history.replaceState(null, '', p.size ? `?${p}` : location.pathname);
 }
 
