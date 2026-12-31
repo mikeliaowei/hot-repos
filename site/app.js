@@ -8,9 +8,15 @@ const litMove = (from, by) => by >= Math.max(3, Math.ceil(from * 0.2));
 const $ = (id) => document.getElementById(id);
 const SVG = 'http://www.w3.org/2000/svg';
 
-const state = { tab: 'trending', window: '7d', language: '', topic: '', lists: false, q: '', sort: 'total', shown: PAGE };
+const state = { tab: 'trending', window: '7d', language: '', topic: '', lists: false, q: '', sort: 'total', searchSort: '', shown: PAGE };
 // Total stars is the default order; '' is the list's own ranking (heat, or speed-up on Breakouts).
 const SORTS = { gained: 'Sorted by stars gained', total: 'Sorted by total stars' };
+// Search keeps its own order, closest match first by default; '' means that order.
+const sortKey = () => (state.tab === 'search' ? state.searchSort : state.sort);
+const setSort = (value) => (state.tab === 'search' ? { searchSort: value } : { sort: value });
+// Similarity cut-offs for the match labels. Re-sorted search results keep Strong and Good matches only.
+const STRONG_MATCH = 0.45;
+const GOOD_MATCH = 0.3;
 let data;
 let vectors;       // { rows: Int8Array, scales: Float32Array, dim }
 let modelPromise;  // loaded on the first search
@@ -25,7 +31,8 @@ function readUrl() {
   state.lists = p.get('lists') === '1';
   state.q = p.get('q') || '';
   const sort = p.get('sort');
-  state.sort = sort === 'heat' ? '' : SORTS[sort] ? sort : 'total';
+  if (state.tab === 'search') state.searchSort = SORTS[sort] ? sort : '';
+  else state.sort = sort === 'heat' ? '' : SORTS[sort] ? sort : 'total';
 }
 
 function writeUrl() {
@@ -36,7 +43,9 @@ function writeUrl() {
   if (state.topic) p.set('topic', state.topic);
   if (state.lists) p.set('lists', '1');
   if (state.q) p.set('q', state.q);
-  if (state.sort !== 'total' && state.tab !== 'search') p.set('sort', state.sort || 'heat');
+  if (state.tab === 'search') {
+    if (state.searchSort) p.set('sort', state.searchSort);
+  } else if (state.sort !== 'total') p.set('sort', state.sort || 'heat');
   history.replaceState(null, '', p.size ? `?${p}` : location.pathname);
 }
 
@@ -138,7 +147,7 @@ const ratio = (x) => (x >= 10 ? fmt(Math.round(x)) : String(Math.round(x * 10) /
 // One plain reason under each gain: why the repo sits where it does.
 function reason(repo, entry, similarity) {
   if (state.tab === 'search') {
-    const label = similarity >= 0.45 ? 'Strong match' : similarity >= 0.3 ? 'Good match' : 'Loose match';
+    const label = similarity >= STRONG_MATCH ? 'Strong match' : similarity >= GOOD_MATCH ? 'Good match' : 'Loose match';
     return { text: label, title: `How close the description is to your search: ${similarity.toFixed(2)} on a 0 to 1 scale` };
   }
   if (!entry) return null;
@@ -314,20 +323,20 @@ function showRows(items) {
 function setHeads(gained, caption) {
   $('gained-head').querySelector('button').textContent = gained;
   $('caption').textContent = caption;
-  const sortable = state.tab !== 'search';
-  $('board').classList.toggle('by-total', sortable && state.sort === 'total');
+  const sort = sortKey();
+  $('board').classList.toggle('by-total', sort === 'total');
+  $('rank-head').querySelector('button').title = state.tab === 'search' ? 'Back to closest match first' : "Back to the board's own ranking";
   for (const th of document.querySelectorAll('.board th[data-sort]')) {
-    const button = th.querySelector('button');
-    button.disabled = !sortable;
-    if (sortable && state.sort && th.dataset.sort === state.sort) th.setAttribute('aria-sort', 'descending');
+    if (sort && th.dataset.sort === sort) th.setAttribute('aria-sort', 'descending');
     else th.removeAttribute('aria-sort');
   }
 }
 
 // Re-sort a list by one star number, largest first; ties keep the list's own order.
 function sorted(items) {
-  if (!state.sort) return items;
-  const value = state.sort === 'gained' ? ([, entry]) => entry.stars_gained : ([repo]) => repo.total_stars ?? -1;
+  const sort = sortKey();
+  if (!sort) return items;
+  const value = sort === 'gained' ? ([, entry]) => entry?.stars_gained ?? -1 : ([repo]) => repo.total_stars ?? -1;
   return items.slice().sort((a, b) => value(b) - value(a));
 }
 
@@ -338,8 +347,8 @@ function showNote(window, rankedBy, moves = false) {
   $('ranked').textContent = rankedBy;
   $('basis').hidden = true;
   $('moves').replaceChildren();
-  if (state.sort) $('ranked').textContent = SORTS[state.sort];
-  if (moves && data.previous_at && !state.sort) {
+  if (sortKey()) $('ranked').textContent = SORTS[sortKey()] + (state.tab === 'search' ? ' · Strong and Good matches only' : '');
+  if (moves && data.previous_at && !sortKey()) {
     $('moves').append('Arrows: rank change since the ', el('b', { textContent: utcTime(new Date(data.previous_at)) }), ' update · ',
       el('span', { className: 'key', ariaHidden: 'true' }), 'yellow: new or a big jump');
   }
@@ -382,8 +391,13 @@ async function renderSearch() {
   }
   const sims = similarities(query, vectors.rows, vectors.scales, vectors.dim);
   const stats = new Map(data.trending[state.window].concat(data.more_stats[state.window]).map((e) => [e.i, e]));
-  const order = [...sims.keys()].sort((a, b) => sims[b] - sims[a]).filter((i) => !hidden(data.repos[i])).slice(0, 200);
-  showRows(order.map((i) => [data.repos[i], stats.get(i), sims[i]]));
+  let order = [...sims.keys()].sort((a, b) => sims[b] - sims[a]).filter((i) => !hidden(data.repos[i])).slice(0, 200);
+  // Sorted by stars, a big repo that barely matches would bury the ones you were looking for.
+  if (state.searchSort) order = order.filter((i) => sims[i] >= GOOD_MATCH);
+  if (!order.length) {
+    return showMessage('No strong or good matches', 'Only loose matches came up. Switch to Closest match first to see them, or describe it differently.');
+  }
+  showRows(sorted(order.map((i) => [data.repos[i], stats.get(i), sims[i]])));
 }
 
 const INTROS = {
@@ -404,9 +418,8 @@ function render() {
   $('query').closest('.field').hidden = state.tab !== 'search';
   $('language').closest('.field').hidden = $('topic').closest('.field').hidden = state.tab === 'search';
   document.querySelector('.seg').hidden = state.tab === 'breakouts';
-  $('sort').closest('.field').hidden = state.tab === 'search';
-  $('sort').options[0].textContent = state.tab === 'breakouts' ? 'Sort by speed-up' : 'Sort by heat';
-  $('sort').value = state.sort;
+  $('sort').options[0].textContent = { trending: 'Sort by heat', breakouts: 'Sort by speed-up', search: 'Closest match first' }[state.tab];
+  $('sort').value = sortKey();
   $('query').value = state.q;
   $('language').value = state.language;
   $('topic').value = state.topic;
@@ -460,10 +473,10 @@ function bind() {
   for (const b of document.querySelectorAll('.seg button')) b.addEventListener('click', () => update({ window: b.dataset.window }));
   $('language').addEventListener('change', (e) => update({ language: e.target.value }));
   $('topic').addEventListener('change', (e) => update({ topic: e.target.value.trim() }));
-  $('sort').addEventListener('change', (e) => update({ sort: e.target.value }));
-  // A sortable header sorts by its number; clicking the active one goes back to the board's own ranking.
+  $('sort').addEventListener('change', (e) => update(setSort(e.target.value)));
+  // A sortable header sorts by its number; clicking the active one goes back to the list's own order.
   for (const th of document.querySelectorAll('.board th[data-sort]')) {
-    th.querySelector('button').addEventListener('click', () => update({ sort: state.sort === th.dataset.sort ? '' : th.dataset.sort }));
+    th.querySelector('button').addEventListener('click', () => update(setSort(sortKey() === th.dataset.sort ? '' : th.dataset.sort)));
   }
   $('lists').addEventListener('change', (e) => update({ lists: e.target.checked }));
   // The form has two text fields and no submit button, so browsers never submit it on Enter.
