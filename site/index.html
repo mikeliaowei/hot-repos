@@ -64,6 +64,9 @@
       <label class="field"><span class="sr">Topic tag</span>
         <input id="topic" type="text" placeholder="Topic tag, e.g. agents" autocomplete="off" spellcheck="false">
       </label>
+      <label class="field"><span class="sr">Sort</span>
+        <select id="sort"><option value="">Sort by heat</option><option value="gained">Sort by stars gained</option><option value="total">Sort by total stars</option></select>
+      </label>
       <label class="check"><input id="lists" type="checkbox"> Lists &amp; forks</label>
     </form>
 
@@ -83,11 +86,11 @@
         <caption class="sr" id="caption">Repositories gaining stars fastest</caption>
         <thead>
           <tr>
-            <th scope="col" class="rk" id="rank-head">#</th>
+            <th scope="col" class="rk" id="rank-head" data-sort=""><button type="button" title="Back to the board's own ranking">#</button></th>
             <th scope="col" class="repo">Repository</th>
             <th scope="col" class="lang">Language</th>
-            <th scope="col" class="num" id="gained-head">Gained</th>
-            <th scope="col" class="num tot">Total</th>
+            <th scope="col" class="num" id="gained-head" data-sort="gained"><button type="button" title="Sort by stars gained">Gained</button></th>
+            <th scope="col" class="num tot" data-sort="total"><button type="button" title="Sort by total stars">Total</button></th>
           </tr>
         </thead>
         <tbody id="rows"></tbody>

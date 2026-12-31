@@ -142,6 +142,15 @@ main { max-width: 1280px; margin: 0 auto; padding: 0 var(--gutter); }
   font-size: 12.5px; font-weight: 500; color: var(--muted); text-align: left;
   padding: 8px 12px; border-bottom: 1px solid var(--rule);
 }
+.board th button {
+  font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 4px; border-radius: 4px;
+}
+.board th button:hover:not(:disabled) { color: var(--text); }
+.board th button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.board th button:disabled { cursor: default; }
+.board th[aria-sort] button { color: var(--text); }
+.board th[aria-sort] button::after { content: "\2193"; font-size: 11px; }
 .board td { padding: 0 12px; border-bottom: 1px solid var(--rule); vertical-align: middle; }
 .board .rk { width: 60px; text-align: right; }
 .board .lang { width: 128px; }
@@ -227,6 +236,10 @@ main { max-width: 1280px; margin: 0 auto; padding: 0 var(--gutter); }
   .r .repo button { padding: 0; }
   .r td.lang { grid-area: meta; font-size: 13px; align-self: center; margin-top: 6px; }
   .r td.num.tot { display: none; }
+  /* Sorted by total stars, the total is the number that matters, so it shows under the gain. */
+  .by-total .r { grid-template-areas: "rk repo gain" "rk meta tot"; }
+  .by-total .r td.num.tot { display: block; grid-area: tot; justify-self: end; font-size: 13px; align-self: center; margin-top: 6px; padding-left: 12px; }
+  .by-total .r td.num.tot::after { content: " stars"; }
   .r td.num:not(.tot) { grid-area: gain; padding-left: 12px; }
   .pass-row { display: block; }
   .pass-row td { display: block; padding: 0 0 18px; }
@@ -248,7 +261,7 @@ main { max-width: 1280px; margin: 0 auto; padding: 0 var(--gutter); }
   .intro { padding-top: 20px; }
   .intro h1 { font-size: 20px; }
   #topic { width: 100%; }
-  .field:has(#topic), .field:has(#language) { flex: 1 1 140px; }
+  .field:has(#topic), .field:has(#language), .field:has(#sort) { flex: 1 1 140px; }
   .field select { width: 100%; }
 }
 

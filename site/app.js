@@ -8,7 +8,9 @@ const litMove = (from, by) => by >= Math.max(3, Math.ceil(from * 0.2));
 const $ = (id) => document.getElementById(id);
 const SVG = 'http://www.w3.org/2000/svg';
 
-const state = { tab: 'trending', window: '7d', language: '', topic: '', lists: false, q: '', shown: PAGE };
+const state = { tab: 'trending', window: '7d', language: '', topic: '', lists: false, q: '', sort: '', shown: PAGE };
+// The board's own ranking is the default; these reorder it by one star number.
+const SORTS = { gained: 'Sorted by stars gained', total: 'Sorted by total stars' };
 let data;
 let vectors;       // { rows: Int8Array, scales: Float32Array, dim }
 let modelPromise;  // loaded on the first search
@@ -22,6 +24,7 @@ function readUrl() {
   state.topic = p.get('topic') || '';
   state.lists = p.get('lists') === '1';
   state.q = p.get('q') || '';
+  state.sort = SORTS[p.get('sort')] ? p.get('sort') : '';
 }
 
 function writeUrl() {
@@ -32,6 +35,7 @@ function writeUrl() {
   if (state.topic) p.set('topic', state.topic);
   if (state.lists) p.set('lists', '1');
   if (state.q) p.set('q', state.q);
+  if (state.sort && state.tab !== 'search') p.set('sort', state.sort);
   history.replaceState(null, '', p.size ? `?${p}` : location.pathname);
 }
 
@@ -113,7 +117,8 @@ function movement(entry) {
 // The rank cell: the position, and under it how far the repo moved since the last update (nothing when it held).
 function rankCell(rank, entry, n) {
   const td = el('td', { className: 'rk' }, el('span', { className: 'pos', textContent: String(rank) }));
-  const m = state.tab === 'trending' ? movement(entry) : null;
+  // Arrows follow the heat ranking, so they would mislead once the board is re-sorted.
+  const m = state.tab === 'trending' && !state.sort ? movement(entry) : null;
   if (!m || m.kind === 'quiet') return td;
   const lit = m.kind === 'new' || (m.kind === 'up' && litMove(entry.prev_rank, m.delta));
   const mark = el('span', { className: `move ${m.kind}${lit ? ' lit' : ''}`, title: m.title });
@@ -306,8 +311,23 @@ function showRows(items) {
 }
 
 function setHeads(gained, caption) {
-  $('gained-head').textContent = gained;
+  $('gained-head').querySelector('button').textContent = gained;
   $('caption').textContent = caption;
+  const sortable = state.tab !== 'search';
+  $('board').classList.toggle('by-total', sortable && state.sort === 'total');
+  for (const th of document.querySelectorAll('.board th[data-sort]')) {
+    const button = th.querySelector('button');
+    button.disabled = !sortable;
+    if (sortable && state.sort && th.dataset.sort === state.sort) th.setAttribute('aria-sort', 'descending');
+    else th.removeAttribute('aria-sort');
+  }
+}
+
+// Re-sort a list by one star number, largest first; ties keep the list's own order.
+function sorted(items) {
+  if (!state.sort) return items;
+  const value = state.sort === 'gained' ? ([, entry]) => entry.stars_gained : ([repo]) => repo.total_stars ?? -1;
+  return items.slice().sort((a, b) => value(b) - value(a));
 }
 
 // The status line: which hours the list counts, what it is ranked by, and (on Trending) what the arrows mean.
@@ -317,7 +337,8 @@ function showNote(window, rankedBy, moves = false) {
   $('ranked').textContent = rankedBy;
   $('basis').hidden = true;
   $('moves').replaceChildren();
-  if (moves && data.previous_at) {
+  if (state.sort) $('ranked').textContent = SORTS[state.sort];
+  if (moves && data.previous_at && !state.sort) {
     $('moves').append('Arrows: rank change since the ', el('b', { textContent: utcTime(new Date(data.previous_at)) }), ' update · ',
       el('span', { className: 'key', ariaHidden: 'true' }), 'yellow: new or a big jump');
   }
@@ -382,6 +403,9 @@ function render() {
   $('query').closest('.field').hidden = state.tab !== 'search';
   $('language').closest('.field').hidden = $('topic').closest('.field').hidden = state.tab === 'search';
   document.querySelector('.seg').hidden = state.tab === 'breakouts';
+  $('sort').closest('.field').hidden = state.tab === 'search';
+  $('sort').options[0].textContent = state.tab === 'breakouts' ? 'Sort by speed-up' : 'Sort by heat';
+  $('sort').value = state.sort;
   $('query').value = state.q;
   $('language').value = state.language;
   $('topic').value = state.topic;
@@ -399,7 +423,7 @@ function render() {
     setHeads(`Gained ${window === '1d' ? '24h' : '7d'}`, 'Repositories gaining stars fastest');
     showNote(window, 'Ranked by heat: stars gained, speed-up and newness', true);
   }
-  const items = filtered(breakouts ? data.breakouts : data.trending[window]).map((e) => [data.repos[e.i], e, undefined]);
+  const items = sorted(filtered(breakouts ? data.breakouts : data.trending[window]).map((e) => [data.repos[e.i], e, undefined]));
   if (items.length) return showRows(items);
   const list = breakouts ? 'breakout' : 'trending';
   if (state.topic) return showMessage('No matches', `No ${list} repo has the topic tag “${state.topic}”. Tags are exact, like agents. To find repos by what they do, use Search.`);
@@ -435,6 +459,11 @@ function bind() {
   for (const b of document.querySelectorAll('.seg button')) b.addEventListener('click', () => update({ window: b.dataset.window }));
   $('language').addEventListener('change', (e) => update({ language: e.target.value }));
   $('topic').addEventListener('change', (e) => update({ topic: e.target.value.trim() }));
+  $('sort').addEventListener('change', (e) => update({ sort: e.target.value }));
+  // A sortable header sorts by its number; clicking the active one goes back to the board's own ranking.
+  for (const th of document.querySelectorAll('.board th[data-sort]')) {
+    th.querySelector('button').addEventListener('click', () => update({ sort: state.sort === th.dataset.sort ? '' : th.dataset.sort }));
+  }
   $('lists').addEventListener('change', (e) => update({ lists: e.target.checked }));
   // The form has two text fields and no submit button, so browsers never submit it on Enter.
   $('controls').addEventListener('submit', (e) => e.preventDefault());
